@@ -178,9 +178,13 @@ void main()
 		return;
 	}
 
+	//Both inputs are premultiplied, so the leak joins the picture at its own
+	//coverage: scaled by its alpha and clamped to it. An opaque pixel is the
+	//plain sum; a transparent one stays transparent, with no colour in it;
+	//a half-alpha edge takes the leak the opaque picture beside it does.
 	vec4 colour = fetchSource( state, uv );
 	if( CrossGain > 0.0 )
-		colour.rgb = clamp( colour.rgb + CrossGain * leak( kStateA + kStateB - state, uv ), 0.0, 1.0 );
+		colour.rgb = clamp( colour.rgb + CrossGain * colour.a * leak( kStateA + kStateB - state, uv ), 0.0, colour.a );
 	fragColor = colour;
 }
 )";

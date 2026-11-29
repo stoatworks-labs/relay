@@ -101,6 +101,12 @@ public:
 		clock.SetScaleForTest( scale );
 	}
 
+	/// The clock itself, for `rltest --clock`: whether the unit has settled.
+	const relay::timing::Clock& ClockForTest() const
+	{
+		return clock;
+	}
+
 	/// The negative controls: a bitmask of relay::Fault, 0 in the shipped
 	/// plugin, reachable only from here. Each one builds the wrong answer to
 	/// a check into the real ProcessOpenGL so the check can be shown to fail.
@@ -118,26 +124,33 @@ public:
 
 	/// In the order the host shows them.
 	///
-	/// **Index 0 is sacrificial.** Resolume Arena 7.27.1 does not expose a
-	/// mixer's FIRST parameter at all -- measured on genlock (Key Source) and
-	/// confirmed on wipe (Aspect Comp): it is absent from Arena's mixer panel
-	/// and REST JSON, so it is stuck at its default. Whatever sits here must
-	/// therefore be a control whose default is right if nobody can ever reach
-	/// it: Standard, PAL. Arena, not the harness, must confirm which parameter
-	/// it hides -- both the harness and oxbow read the declaration.
+	/// **Index 0 is the coil voltage, `Opacity`, because Arena hides it.**
+	/// Resolume Arena does not show a mixer's FIRST parameter on its panel
+	/// or over REST -- measured on genlock (Key Source), wipe (Aspect Comp)
+	/// and this plugin (Standard) -- so whatever sits there cannot be set in
+	/// Arena. Arena hides index 0 and drives the control named Opacity by
+	/// name, from the layer fader and from transitions, overriding writes to
+	/// the mixer's own; so Opacity is the one control Arena can hide at no
+	/// cost. Up to 0.2.0 Standard sat here, as "a control whose default is
+	/// right for ever", and NTSC could not be reached in Arena at all. The
+	/// Coil group now leads, Raster follows it, and everything from Bounce
+	/// Time on keeps its id; Arena keys saved values by name, so a saved
+	/// composition keeps its look. `rltest --names` pins the order by literal
+	/// id; `--host` plays a host that hides index 0 and drives Opacity by
+	/// name. Only Arena can say what it actually hides.
 	enum ParamID : FFUInt32
 	{
-		//Raster
-		PT_STANDARD,
-		PT_SWITCH_POINT,
-
-		//Coil
-		PT_OPACITY,///< the coil voltage: Arena binds it to the LAYER's opacity fader
+		//Coil. FIRST: Arena hides index 0, and drives Opacity by name anyway.
+		PT_OPACITY,///< the coil voltage: Arena binds it, by name, to the LAYER's opacity fader and to transitions
 		PT_PULL_IN,
 		PT_DROP_OUT,
 		PT_OPERATE,
 		PT_SELECT,
 		PT_TAKE,
+
+		//Raster
+		PT_STANDARD,
+		PT_SWITCH_POINT,
 
 		//Contacts
 		PT_BOUNCE_TIME,

@@ -230,14 +230,18 @@ void Render( const frame::Plan& plan, const Picture& a, const Picture& b, float*
 				continue;
 			}
 
+			//= mirrored -- main: the leak at the picture's own coverage,
+			//scaled by its alpha and clamped to it, both inputs being
+			//premultiplied.
 			float colour[ 4 ];
 			fetchSource( u, state, uvx, uvy, colour );
 			if( u.crossGain > 0.0f )
 			{
-				const Vec3 l = leak( u, kStateA + kStateB - state, uvx, uvy );
-				colour[ 0 ]  = std::clamp( colour[ 0 ] + u.crossGain * l.r, 0.0f, 1.0f );
-				colour[ 1 ]  = std::clamp( colour[ 1 ] + u.crossGain * l.g, 0.0f, 1.0f );
-				colour[ 2 ]  = std::clamp( colour[ 2 ] + u.crossGain * l.b, 0.0f, 1.0f );
+				const Vec3 l     = leak( u, kStateA + kStateB - state, uvx, uvy );
+				const float gain = u.crossGain * colour[ 3 ];
+				colour[ 0 ]      = std::clamp( colour[ 0 ] + gain * l.r, 0.0f, colour[ 3 ] );
+				colour[ 1 ]      = std::clamp( colour[ 1 ] + gain * l.g, 0.0f, colour[ 3 ] );
+				colour[ 2 ]      = std::clamp( colour[ 2 ] + gain * l.b, 0.0f, colour[ 3 ] );
 			}
 			dst[ 0 ] = colour[ 0 ];
 			dst[ 1 ] = colour[ 1 ];

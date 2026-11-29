@@ -21,6 +21,17 @@
       double, and what the shader is handed is never an absolute time: the
       contact events are converted to (line, fraction of a line) relative to
       the frame's own scan start, and the roll to a fraction of the picture.
+      Until the unit is settled that epoch is the WALL clock's, so on the
+      frame the host's clock takes over the epoch is moved, and `elapsed`
+      carries on by that frame's own step on the host's clock instead of
+      jumping to the host's absolute time -- which fired a pending operate at
+      once and ended a roll mid-swing (`rltest --clock`).
+    - **Resolume draws each instant two or more times** (preview, output,
+      thumbnails), repeating SetTime's value. A Tick at the reading the last
+      one saw is a repeat and returns the same `elapsed` -- which matters only
+      on the wall clock, the first few frames, since the host's own reading
+      gives the same answer anyway -- up to eight in a row; more is a stopped
+      host clock, and every call counts again.
 */
 namespace relay::timing
 {
@@ -32,8 +43,9 @@ public:
 	/// Called from the plugin's SetTime with whatever the host said.
 	void Observe( double hostTime );
 
-	/// Advance to this frame. Must be called once per ProcessOpenGL, after
-	/// Observe. Returns seconds since the epoch.
+	/// Advance to this frame. Called once per ProcessOpenGL, after Observe.
+	/// Returns seconds since the epoch; a repeated draw of one host instant
+	/// gets the same answer and advances nothing.
 	double Tick();
 
 	/// Seconds since the epoch, as of the last Tick.
@@ -79,6 +91,10 @@ private:
 	double scale_      = 0.0;
 	double epoch_      = 0.0;
 	bool epochSet_     = false;
+	bool epochHost_    = false;///< whether the epoch is on the host's clock or the wall's
+	bool ticked_       = false;
+	double tickRaw_    = -1.0;///< the host's reading at the last Tick that advanced
+	int repeatRun_     = 0;   ///< consecutive Ticks at that reading
 	int secondsVotes_  = 0;
 	int millisVotes_   = 0;
 	double elapsed     = 0.0;

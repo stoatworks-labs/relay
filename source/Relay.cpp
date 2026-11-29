@@ -3,6 +3,7 @@
 #include "Controls.h"
 #include "Diag.h"
 #include "Frame.h"
+#include "GLState.h"
 #include "Shaders.h"
 
 #include <algorithm>
@@ -74,10 +75,6 @@ Relay::Relay()
 	//---------------------------------------------------------------------
 	const HostValues defaults;
 
-	//Index 0, which Arena hides: PAL is the value it must hold for ever.
-	params[ PT_STANDARD ]     = defaults.standard;
-	params[ PT_SWITCH_POINT ] = defaults.switchPoint;
-
 	//The coil energised: a mixer dropped on a layer at full opacity shows
 	//this layer. In Resolume the layer's opacity fader overrides it from the
 	//first frame.
@@ -87,6 +84,9 @@ Relay::Relay()
 	params[ PT_OPERATE ]  = defaults.operate;
 	params[ PT_SELECT ]   = defaults.select;
 	params[ PT_TAKE ]     = 0.0f;
+
+	params[ PT_STANDARD ]     = defaults.standard;
+	params[ PT_SWITCH_POINT ] = defaults.switchPoint;
 
 	params[ PT_BOUNCE_TIME ] = defaults.bounceTime;
 	params[ PT_RESTITUTION ] = defaults.restitution;
@@ -110,24 +110,27 @@ Relay::Relay()
 			SetParamElementInfo( id, static_cast< unsigned int >( i ), names[ i ], static_cast< float >( i ) );
 	};
 
-	//FIRST, deliberately: Resolume Arena does not expose a mixer's parameter
-	//0 (measured on genlock and wipe), so it holds a control whose default
-	//is right if it can never be changed. See Relay.h.
-	option( PT_STANDARD, "Standard", kStandardCount, kStandardNames );
-	option( PT_SWITCH_POINT, "Switch Point", kSwitchPointCount, kSwitchPointNames );
-
-	//Named Opacity, and the name is load-bearing: Resolume binds a mixer
-	//parameter called Opacity to the LAYER's opacity fader (measured on
-	//genlock and wipe in Arena 7.27.1 -- writes to the mixer's own Opacity
-	//are overridden and never reach the plugin). So the layer's fader is the
-	//coil voltage: up past Pull-in the relay cuts to B, this layer; down past
-	//Drop-out it drops back to A, the layer below.
+	//FIRST, deliberately, and named Opacity; both are load-bearing. Arena
+	//hides a mixer's parameter 0 from its panel and REST, so the control
+	//there cannot be set in Arena, and it drives the control named Opacity
+	//by NAME, from the layer fader and from transitions (measured on genlock,
+	//wipe and this plugin in Arena 7.27.1 and on wipe in 7.29 -- writes to
+	//the mixer's own Opacity are overridden and never reach the plugin). So
+	//Opacity is the one control that loses nothing by being hidden. The
+	//layer's fader, or the transition, is the coil voltage: up past Pull-in
+	//the relay cuts to B, this layer; down past Drop-out it drops back to A,
+	//the layer below. See Relay.h.
 	SetParamInfof( PT_OPACITY, "Opacity", FF_TYPE_STANDARD );
 	SetParamInfof( PT_PULL_IN, "Pull-in", FF_TYPE_STANDARD );
 	SetParamInfof( PT_DROP_OUT, "Drop-out", FF_TYPE_STANDARD );
 	SetParamInfof( PT_OPERATE, "Operate Time", FF_TYPE_STANDARD );
 	SetParamInfo( PT_SELECT, "Select", FF_TYPE_BOOLEAN, false );
 	SetParamInfo( PT_TAKE, "Take", FF_TYPE_EVENT, false );
+
+	//Index 0 up to 0.2.0, where Arena hid it and NTSC could not be chosen;
+	//reachable since the Coil group moved in front of it.
+	option( PT_STANDARD, "Standard", kStandardCount, kStandardNames );
+	option( PT_SWITCH_POINT, "Switch Point", kSwitchPointCount, kSwitchPointNames );
 
 	SetParamInfof( PT_BOUNCE_TIME, "Bounce Time", FF_TYPE_STANDARD );
 	SetParamInfof( PT_RESTITUTION, "Restitution", FF_TYPE_STANDARD );
@@ -142,10 +145,10 @@ Relay::Relay()
 	SetParamInfof( PT_CORNER, "Corner", FF_TYPE_STANDARD );
 
 	// Groups, the way Resolume shows them: each group one contiguous run.
-	for( FFUInt32 i = PT_STANDARD; i <= PT_SWITCH_POINT; ++i )
-		SetParamGroup( i, "Raster" );
 	for( FFUInt32 i = PT_OPACITY; i <= PT_TAKE; ++i )
 		SetParamGroup( i, "Coil" );
+	for( FFUInt32 i = PT_STANDARD; i <= PT_SWITCH_POINT; ++i )
+		SetParamGroup( i, "Raster" );
 	for( FFUInt32 i = PT_BOUNCE_TIME; i <= PT_OPEN_LEVEL; ++i )
 		SetParamGroup( i, "Contacts" );
 	for( FFUInt32 i = PT_GENLOCKED; i <= PT_DAMPING; ++i )
@@ -172,6 +175,10 @@ Relay::Relay()
 //---------------------------------------------------------------------------
 FFResult Relay::InitGL( const FFGLViewportStruct* vp )
 {
+	//FFGLShader::Compile leaves the program at 0 and FFGLScreenQuad's
+	//Initialise its vertex array and buffer: the host's, put back (GLState.h).
+	const HostGLState hostState;
+
 	diag::info( std::string( "GL vendor=" ) + glStringOrUnknown( GL_VENDOR )
 	            + " renderer=" + glStringOrUnknown( GL_RENDERER )
 	            + " version=" + glStringOrUnknown( GL_VERSION ) );
@@ -433,7 +440,11 @@ FFResult Relay::ProcessOpenGL( ProcessOpenGLStruct* pGL )
 	// Bind both inputs. The declaration ORDER matters: every
 	// ffglex::Scoped* clears its binding on exit rather than restoring it,
 	// so they must unwind as activate(1), bind(1) then activate(0), bind(0).
+	// The host's own bindings, and its blend, depth, cull and scissor, are
+	// then put back by hostState, declared first so it is destroyed last:
+	// the relay writes every pixel, so none of those may touch the draw.
 	//-----------------------------------------------------------------
+	const HostGLState hostState;
 	ScopedShaderBinding shaderBinding( shader.GetGLID() );
 	ScopedSamplerActivation activateA( 0 );
 	Scoped2DTextureBinding bindA( a.Handle );

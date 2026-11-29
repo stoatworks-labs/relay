@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.15)
 
 project(Relay
-    VERSION 0.2.0
+    VERSION 0.2.1
     LANGUAGES CXX
 )
 
@@ -108,6 +108,7 @@ add_library(relay_core OBJECT
     source/StoatworksAboutParams.h
     source/Diag.h
     source/Diag.cpp
+    source/GLState.h
     source/Timing.h
     source/Timing.cpp
     source/Shaders.h
@@ -211,6 +212,11 @@ if(RELAY_BUILD_TOOLS AND APPLE)
     add_test(NAME crosstalk  COMMAND rltest --crosstalk)
     add_test(NAME mutation   COMMAND rltest --mutation)
     add_test(NAME transition COMMAND rltest --transition)
+    add_test(NAME host       COMMAND rltest --host)
+    add_test(NAME clock      COMMAND rltest --clock)
+    add_test(NAME glstate    COMMAND rltest --glstate)
+    add_test(NAME construct  COMMAND rltest --construct)
+    add_test(NAME alpha      COMMAND rltest --alpha)
 endif()
 
 endif()  # RELAY_BUILD_FFGL

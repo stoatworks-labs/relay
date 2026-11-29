@@ -26,7 +26,9 @@
 namespace relay::diag
 {
 
-/// Open the log file and record the plugin build, once per process.
+/// Switch logging on. Touches no disk: the constructor calls it, and a
+/// constructor must take microseconds. The folder, the file and the build
+/// line are made on the first line logged (InitGL's or SetHostInfo's).
 void init();
 
 void info( const std::string& message );

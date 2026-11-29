@@ -34,8 +34,10 @@
  * declares it. In Resolume Arena it is not: a mixer parameter named Opacity
  * is bound to the LAYER's opacity fader (measured on genlock and wipe in
  * Arena 7.27.1), so the fader is the coil voltage and the mixer's own control
- * is overridden. Standard (index 0) is shown here; Arena hides a mixer's
- * first parameter. Take is FF_TYPE_EVENT; the kit has no event type, so it is
+ * is overridden. It is also index 0, which Arena hides from a mixer's panel:
+ * the one control that loses nothing by being hidden, since Arena drives it
+ * by name; up to 0.2.0 Standard sat there and NTSC was unreachable in Arena.
+ * Take is FF_TYPE_EVENT; the kit has no event type, so it is
  * a toggle the renderer releases on the frame it acts, and each press flips
  * the plugin's latch exactly as SetFloatParameter does. The page says all of
  * this in its disclosure.
@@ -219,9 +221,13 @@ void main()
 		return;
 	}
 
+	//Both inputs are premultiplied, so the leak joins the picture at its own
+	//coverage: scaled by its alpha and clamped to it. An opaque pixel is the
+	//plain sum; a transparent one stays transparent, with no colour in it;
+	//a half-alpha edge takes the leak the opaque picture beside it does.
 	vec4 colour = fetchSource( state, uv );
 	if( CrossGain > 0.0 )
-		colour.rgb = clamp( colour.rgb + CrossGain * leak( kStateA + kStateB - state, uv ), 0.0, 1.0 );
+		colour.rgb = clamp( colour.rgb + CrossGain * colour.a * leak( kStateA + kStateB - state, uv ), 0.0, colour.a );
 	fragColor = colour;
 }
 `;
@@ -237,15 +243,11 @@ const SWITCH_POINT_NAMES = ['Anywhere', 'Vert Interval'];
 const ms = (seconds) => `${(seconds * 1000).toFixed(2)} ms`;
 
 const PARAMS = [
-  // Index 0, which Resolume Arena does not show for a mixer: PAL, for ever.
-  { id: 'standard', name: 'Standard', type: 'option', elements: STANDARD_NAMES, default: kPAL, group: 'Raster',
-    hint: 'The line period and the active line count the host frame is scanned as: PAL 64 µs × 288, NTSC 63.6 µs × 240. Index 0: Resolume Arena does not show a mixer’s first parameter, so in Arena this is PAL and stays PAL. A browser does not hide it.' },
-  { id: 'switchPoint', name: 'Switch Point', type: 'option', elements: SWITCH_POINT_NAMES, default: 0, group: 'Raster',
-    hint: 'Anywhere: the break lands wherever the scan is when the operate time is up. Vert Interval: it waits for the blanking before the next frame, so every cut is at the top.' },
-
+  // Index 0, which Resolume Arena does not show for a mixer: the coil
+  // voltage, which Arena drives by name from the layer fader and transitions.
   { id: 'opacity', name: 'Opacity', type: 'standard', default: 1.0, group: 'Coil',
     display: (v) => `${clamp01(v).toFixed(3)} of coil`,
-    hint: 'The coil voltage. Up past Pull-in the relay cuts to B, this layer; down past Drop-out it drops back to A, the layer below. In Resolume this is the LAYER’s opacity fader and the mixer’s own control is overridden; here it is a slider.' },
+    hint: 'The coil voltage. Up past Pull-in the relay cuts to B, this layer; down past Drop-out it drops back to A, the layer below. In Resolume this is the LAYER’s opacity fader, or a transition’s progress, and the mixer’s own control is overridden; here it is a slider.' },
   { id: 'pullIn', name: 'Pull-in', type: 'standard', default: 0.7, group: 'Coil',
     display: (v) => clamp01(v).toFixed(3),
     hint: 'The voltage at which the coil pulls the armature in.' },
@@ -259,6 +261,11 @@ const PARAMS = [
     hint: 'Inverts what an energised coil selects, for a host that does not drive Opacity. A change is a switch, with its bounce.' },
   { id: 'take', name: 'Take', type: 'boolean', default: 0, group: 'Coil',
     hint: 'FF_TYPE_EVENT in the plugin — a button in Resolume. Each press flips a latch that inverts the selection, like a momentary Select. The kit has no event type, so this is a toggle the page releases on the frame it acts, which is why it blinks.' },
+
+  { id: 'standard', name: 'Standard', type: 'option', elements: STANDARD_NAMES, default: kPAL, group: 'Raster',
+    hint: 'The line period and the active line count the host frame is scanned as: PAL 64 µs × 288, NTSC 63.6 µs × 240.' },
+  { id: 'switchPoint', name: 'Switch Point', type: 'option', elements: SWITCH_POINT_NAMES, default: 0, group: 'Raster',
+    hint: 'Anywhere: the break lands wherever the scan is when the operate time is up. Vert Interval: it waits for the blanking before the next frame, so every cut is at the top.' },
 
   { id: 'bounceTime', name: 'Bounce Time', type: 'standard', default: paramForBounceSeconds(0.001), group: 'Contacts',
     display: (v) => ms(bounceSecondsFromParam(v)),
@@ -644,13 +651,13 @@ const mounted = mountDemo({
 
   differences: [
     'Two inputs, both generated here. The kit this page is built on hands a demo one input; Relay is a mixer, so B is rendered by a second copy of the kit’s own clip generator at the same raster and on the same clock (wipe’s arrangement). “Use my own…” replaces A only.',
-    'Opacity is a slider. In Resolume Arena a mixer parameter named Opacity is bound to the layer’s opacity fader (measured on genlock and wipe in Arena 7.27.1): the fader is the coil voltage and writes to the mixer’s own Opacity are overridden. Arena also hides a mixer’s first parameter, which is why Standard is first and defaults to PAL — here it is shown and NTSC is reachable, because a browser does not hide it.',
+    'Opacity is a slider. In Resolume Arena a mixer parameter named Opacity is bound to the layer’s opacity fader (measured on genlock and wipe in Arena 7.27.1): the fader is the coil voltage and writes to the mixer’s own Opacity are overridden. Arena also hides a mixer’s first parameter, which is why Opacity, the one control Arena drives by name anyway, is first — here it is shown, because a browser does not hide it.',
     'Take is FF_TYPE_EVENT in the plugin — a button that sends 1 on press and 0 on release, each press flipping a latch. The kit has no event type, so it is a toggle here that the renderer releases on the frame it acts, which is why it blinks; the latch it flips is the plugin’s own logic, ported. Whether Arena shows a mixer’s event parameter as a button is itself an open question in the repository.',
     'The CPU half is a port, and nothing checks it but a reader. Controls.cpp, Raster.cpp, Model.cpp (the coil’s hysteresis, the bounce schedule with its half-closed dwell and one-line floor, the second-order step response, the crosstalk filter) and ProcessOpenGL’s frame logic (operate time, Anywhere and Vertical Interval firing, a switch during a switch, the schedule turned into this frame’s cuts, the roll and its settle threshold, the tear) are translated to JavaScript by hand in demo/model.js and demo/plugin.js. The shaders are checked: demo/tools/check_shaders.py fails the repository’s verify script if a character drifts from source/Shaders.cpp.',
     'The clock is the page’s, in seconds, handed straight to the frame logic as the plugin’s SetTime-derived `now` is. The plugin works out its host’s clock unit by watching it (Resolume sends milliseconds) and keeps time frame-relative so a long session does not lose millisecond resolution in a float; none of that is exercised here. Each host frame is one field scanned from its own time, so at the page’s 60 fps a PAL scan (18.4 ms) overlaps the next frame as it does in the plugin. Restart puts the clock back to zero, which a host never does; the page then behaves as a freshly created instance.',
     '“Hold switching frame” is the page’s convenience, not a plugin control: it pauses the page’s clock on the first frame a bounce schedule cuts into, so bands that the plugin shows for one frame can be looked at. Step walks on from there, one 60 fps frame at a time; Play resumes. Nothing in the plugin can hold a frame.',
     'Both MaxUVs are 1. Resolume hands a mixer two textures that are padded and usually of different sizes, and the shader applies each input’s own MaxUV — the arrangement the plugin’s --mixer check exists for. The page’s textures are unpadded, so that half of the shader runs with nothing to correct. A file of your own does arrive at its own size, so the two half-texel clamps and the crosstalk’s texel sizes differ then.',
-    'Output alpha is the selected input’s, untouched, as the plugin decides; the open contact is opaque and crosstalk touches RGB only. The canvas here is drawn over black and does not show alpha, so switching between the “Shape on transparency” clip and an opaque one cuts the transparency in the plugin’s output without the page making that visible.',
+    'Output alpha is the selected input’s, untouched, as the plugin decides; the open contact is opaque and crosstalk touches RGB only, at the selected picture’s coverage (scaled by its alpha), so a transparent part stays transparent. The canvas here is drawn over black and does not show alpha, so switching between the “Shape on transparency” clip and an opaque one cuts the transparency in the plugin’s output without the page making that visible.',
     'The line under the picture is not the plugin. It reports what the port decided for this frame — the coil, the pending operate time, the schedule and how many of its cuts fall in this frame’s scan, the roll, the crosstalk filter’s taps. The plugin draws no such thing; its own record of the same state is the harness’s StateForTest and its log.',
     'The presets are the page’s. The plugin declares none; each is only a combination of the plugin’s own parameters.',
     'The About block — a text line and link buttons for the host’s panel — is absent: a web page has links of its own. The harness’s negative controls (the Fault uniform) are 0 here as in the shipped plugin. Relay has no audio path, so nothing here is missing for want of one.',

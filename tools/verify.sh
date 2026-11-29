@@ -19,7 +19,17 @@
 #                 6 dB an octave, one character of GLSL mutated -- and the
 #                 OpenFX build's halves against this build: its reading of a
 #                 Transition curve against closed forms, its frame plan
-#                 against the plugin's own, its C++ pass against the GPU
+#                 against the plugin's own, its C++ pass against the GPU --
+#                 and the host's habits: a host that hides index 0 and
+#                 drives Opacity by name, as Arena does (--host), its clock
+#                 undeclared and in ms with three draws an instant (--clock),
+#                 a dirty GL context (--glstate), a constructor on a deadline
+#                 (--construct), and keyed premultiplied inputs under
+#                 crosstalk (--alpha)
+#   repeat        a take with switches, bounces and a roll drawn once and
+#                 three times per host instant, as Resolume draws preview,
+#                 output and thumbnails: the same bytes, or something is
+#                 stepped per call
 #   software      the same suites on Apple's software renderer, which is
 #                 what a GPU-less CI runner gets: a check calibrated on this
 #                 Mac's GPU fails here before it fails in CI
@@ -44,7 +54,8 @@
 #                 it were wrong, and a mixer that registered as an effect
 #                 would be handed one input and return FF_FAIL for ever.
 #                 The input count is a separate declaration and is asserted
-#                 separately; so is parameter 0, which Arena hides.
+#                 separately; so is parameter 0, which Arena hides: Opacity,
+#                 the one control Arena drives by name anyway.
 #   openfx        the OpenFX transition bundle as a host and a release see
 #                 it: universal, OfxGetPlugin exported, the plist naming the
 #                 binary on disk, an ad-hoc sign, and ofxprobe loading it and
@@ -232,12 +243,65 @@ else
 fi
 
 RLTEST="$BUILD/rltest"
-SUITES="names mixer ends hysteresis bounce vi relock crosstalk mutation transition"
+SUITES="names mixer ends hysteresis bounce vi relock crosstalk mutation transition host clock glstate construct alpha"
 
 step "suites"
 for t in $SUITES; do
 	if "$RLTEST" --$t >/dev/null 2>&1; then pass "rltest --$t"; else fail "rltest --$t"; fi
 done
+
+#---------------------------------------------------------------------------
+# Resolume draws each instant two or more times -- preview, output,
+# thumbnails -- with SetTime repeating the same time. The relay is timed in
+# seconds of host time, so a draw at the same time must advance nothing: no
+# operate time spent twice, no bounce or roll run fast. A take with a cut up
+# and a cut down (bounce, roll, crosstalk), a Take press and a Select is
+# filmed through --pipe once per instant and three times per instant: the
+# bytes must match. The negative control is the same take at a third of the
+# frame rate, which is what a per-call clock would see, and must not.
+#---------------------------------------------------------------------------
+step "repeat: once and three times per host instant"
+rtmp=$(mktemp -d)
+cat >"$rtmp/cues.txt" <<'CUES'
+0 Opacity 0
+10 Opacity 1
+30 Opacity 0
+0 Take 0
+44 Take 1
+45 Take 0
+0 Select 0
+56 Select 1
+0 Crosstalk 0.3
+CUES
+RW=320; RH=180; rframe=$(( RW * RH * 4 )); rn=70
+python3 - "$rtmp/a.raw" $RW $RH $rn <<'APY'
+import sys
+path, w, h, n = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4])
+row = bytearray()
+for x in range(w):
+    row += bytes(((x * 9) % 256, (x * 3) % 256, 255 - (x * 5) % 256, 255))
+frame = bytes(row) * h
+with open(path, "wb") as f:
+    for _ in range(n):
+        f.write(frame)
+APY
+take() { "$RLTEST" --pipe --size ${RW}x${RH} --input-b graphic --set "Operate Time=0.25" --set "Bounce Time=0.5" \
+	--set "Restitution=0.7" --script "$rtmp/cues.txt" "$@" <"$rtmp/a.raw" 2>/dev/null; }
+take --repeat 1 >"$rtmp/once.raw"
+take --repeat 3 >"$rtmp/thrice.raw"
+take --repeat 1 --fps 20 >"$rtmp/slow.raw"
+rsize=$(wc -c <"$rtmp/once.raw" | tr -d ' ')
+if [ "$rsize" -eq $(( rframe * rn )) ] && cmp -s "$rtmp/once.raw" "$rtmp/thrice.raw"; then
+	pass "$rn frames drawn once and three times per instant are byte-identical"
+else
+	fail "drawing each instant three times changed the take ($rsize bytes) -- something is stepped per call"
+fi
+if cmp -s "$rtmp/once.raw" "$rtmp/slow.raw"; then
+	fail "negative control: the same take at 20 fps is identical, so the comparison cannot see time"
+else
+	pass "negative control: the same take at 20 fps differs"
+fi
+rm -rf "$rtmp"
 
 #---------------------------------------------------------------------------
 # The same suites on Apple's SOFTWARE renderer, which is what GitHub's
@@ -250,7 +314,9 @@ done
 step "software renderer"
 if [ "$(uname)" = "Darwin" ]; then
 	for t in $SUITES; do
-		[ "$t" = names ] && continue
+		# Not GL, or not the rasteriser's: the names, the CPU's clock, the
+		# constructor's time and disk.
+		case "$t" in names|clock|construct) continue ;; esac
 		if RLTEST_RENDERER=software "$RLTEST" --$t >/dev/null 2>&1; then
 			pass "rltest --$t (software)"
 		else
@@ -380,13 +446,15 @@ if [ "$(uname)" = "Darwin" ] && [ -d "$BUNDLE" ]; then
 			*"inputs:      2..2"*) pass "the host is told to give it two inputs" ;;
 			*) fail "wrong input count -- SetMinInputs/SetMaxInputs are separate from the type" ;;
 		esac
-		# Arena does not expose a mixer's parameter 0 (measured on genlock
-		# and wipe), so index 0 is sacrificial and must be a control whose
-		# default is right for ever. This reads the declaration; only Arena
-		# can say which one it hides.
+		# Arena hides a mixer's parameter 0 from its panel and REST (measured
+		# on genlock, wipe and this plugin) and drives the control named
+		# Opacity by name, from the layer fader and from transitions. So
+		# index 0 is Opacity, the one control that loses nothing by being
+		# hidden; up to 0.2.0 it was Standard, and NTSC was unreachable in
+		# Arena. This reads the declaration; only Arena can say what it hides.
 		case "$out" in
-			*"[ 0] Standard "*) pass "parameter 0, which Arena hides, is Standard" ;;
-			*) fail "parameter 0 is not Standard -- Arena hides a mixer's first parameter" ;;
+			*"[ 0] Opacity "*) pass "parameter 0, which Arena hides, is Opacity (driven by name)" ;;
+			*) fail "parameter 0 is not Opacity -- Arena hides a mixer's first parameter, so a real control there is unreachable" ;;
 		esac
 	else
 		printf '   skipped: oxbow not built at %s\n' "$OXBOW"
