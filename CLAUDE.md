@@ -4,9 +4,16 @@ An A/B cut made by a relay — bounce and all — as an FFGL **mixer** for
 Resolume Arena/Avenue, and an OpenFX **transition** for Resolve/Vegas.
 C++/GLSL, CMake MODULE → universal `.bundle` (macOS) + Windows `.dll`, and
 `Relay.ofx.bundle` (macOS universal, Win64, Linux). MIT. Public, released
-v0.1.0 (FFGL only) and v0.2.0 (adds the OpenFX build); never loaded into
-Resolume on macOS, probed by hand in Arena 7.27.1 on Windows (the fleet's third
-mixer, after genlock and wipe). The OpenFX build, current defaults, ran in
+v0.1.0 (FFGL only) and v0.2.0 (adds the OpenFX build). **v0.2.1 is next**:
+Opacity moves to index 0, which Arena hides, so Standard can be reached (NTSC in
+Arena), and the host fixes in Notes (the clock rebase and repeat guard, keyed
+crosstalk, `HostGLState`, a quiet constructor). No Arena presets. v0.2.1 in
+Arena 7.29 on macOS, over REST on a local build: listed as a blend mode, 21
+controls from Pull-in, Opacity (index 0) hidden, Standard and Switch Point take
+the values set, NTSC included; the picture never watched (REST can't serve a
+mixer's). v0.2.1 on Windows: WINDOWS_PENDING. v0.1.0 was probed by hand in
+Arena 7.27.1 on Windows (the fleet's third mixer, after genlock and wipe). The
+OpenFX build, current defaults, ran in
 DaVinci Resolve Studio 21.1 on macOS (Edit page, 2026-10-04): clean cut at the
 midpoint, clean end. Never in Vegas, Nuke or Natron.
 
@@ -49,11 +56,17 @@ measurements) before touching `ProcessOpenGL`.
   refused. The clock is SetTime in **ms**, frame-relative, as Arena sends it.
   A partial frame at EOF ends the run. SIGPIPE is ignored: a closed stdout is
   exit 1.
+- `--repeat N` (1-16, any mode) draws every frame N times at one SetTime, as
+  Resolume draws preview, output and thumbnails.
 
 ## Verify
-- Everything: `tools/verify.sh` (fresh universal build + every check, ~2 min)
-- No name over 16 characters or duplicated, parameter 0 is Standard, the coil
-  input is Opacity: `./build/rltest --names`
+- Everything: `tools/verify.sh` (fresh universal build, the 15 suites, the
+  repeated draws, 12 of the suites again on Apple's software renderer, the
+  sweep, the pipe, lipo, plist, codesign, `oxbow probe` expecting
+  `[ 0] Opacity`, the OpenFX bundle; ~2 min)
+- No name over 16 characters or duplicated, parameter 0 is **Opacity**
+  (standard, default 1), and ids 0..16 in the declared order by LITERAL id:
+  `./build/rltest --names`
 - Two inputs, two sizes, two MaxUVs, and the guards: `./build/rltest --mixer`
 - At rest A and B come back bitwise, alpha included, even after a roll has
   settled: `./build/rltest --ends`
@@ -67,17 +80,44 @@ measurements) before touching `ProcessOpenGL`.
 - The OpenFX build against this one — the coil over a Transition curve against
   closed forms, its frame plan against the plugin's own (exactly), the C++ pass
   against the GPU (one 8-bit code): `./build/rltest --transition`
+- The host's habits (v0.2.1; AGENTS.md has what each found on v0.2.0):
+  - `--host`: a host that refuses panel writes to index 0 and drives Opacity
+    by name, as Arena does: no write refused, NTSC on every frame, the takes
+    bitwise a plain host's; both rasters
+  - `--clock`: the unit left to the vote, **paced in real time** at 60 fps,
+    three draws an instant, from Arena's 88,113,550 ms and again in seconds: no
+    step over 0.25 s, no jump at the switch, the host's 1/60 s to 1e-9 once
+    settled, a switch across the change-over cuts and rolls
+  - `--glstate`: a dirty host (every binding taken, unit 3 active, blending,
+    scissor and culling on) gets every piece of its state back after InitGL and
+    every draw, and the same picture as a clean one (320x180)
+  - `--construct`: the process's first constructor under 1 ms and no log
+    folder, a plain path and one a shell would quote; the first line logged
+    makes it. It spawns `rltest --construct-probe DIR` (internal) with
+    `RELAY_LOG_DIR` set, so the constructor is the process's first
+  - `--alpha`: keyed premultiplied inputs under Crosstalk: alpha untouched, no
+    channel over alpha, transparent stays (0, 0, 0, 0), a half-alpha edge's
+    leak the opaque part's in straight terms; both rasters
+- verify.sh's "repeat" step pipes a 70-frame take (cuts up and down, Take,
+  Select, Crosstalk 0.3) once and `--repeat 3`, and `cmp`s them; the same take
+  at 20 fps must differ
+- ctest has all 15 suites, and CI runs ctest
 - ms/frame, 720p through 4K, at rest and with Crosstalk on, then the C++ pass:
   `./build/rltest --bench`
 - No dead controls: `python3 tools/sweep.py` (`--size WxH`, `--jobs N`)
 - Any check on Apple's software renderer, as the GPU-less CI runner gets it:
-  `RLTEST_RENDERER=software ./build/rltest --bounce` (verify.sh runs them all)
+  `RLTEST_RENDERER=software ./build/rltest --bounce` (verify.sh runs 12 of the
+  15 there: all but `--names`, `--clock` and `--construct`, which read no
+  pixels)
 - The browser demo's shaders are still the plugin's:
   `python3 demo/tools/check_shaders.py` (verify.sh runs it)
 - The harness writes the plugin's log; point `RELAY_LOG_DIR` elsewhere before
   running it around an Arena session (verify.sh does).
 
-Every check runs at 640x360 and 320x180 and carries its own negative control.
+The pixel checks run at 640x360 and 320x180 (`--glstate` at 320x180 only). The
+relay's own checks each carry their own negative control; of the v0.2.1 ones,
+`--host`, `--glstate` and `--alpha` do, and `--clock` and `--construct` read no
+pixels and have none. Every v0.2.1 check fails on v0.2.0's code.
 
 ## Notes
 - **This is an `FF_MIXER`.** The type is the eighth argument of
@@ -88,6 +128,14 @@ Every check runs at 640x360 and 320x180 and carries its own negative control.
   own fetch. The vertex shader passes UV through unscaled.
 - **The scoped bindings are declared interleaved** — activate(0), bind(0),
   activate(1), bind(1) — because each clears to 0 on exit rather than restoring.
+- **`HostGLState` (`GLState.h`) is declared before every Scoped\***, in
+  `ProcessOpenGL` AND `InitGL`, so it is destroyed last and puts the host's
+  program, active unit, both units' textures, vertex array and array buffer
+  back (`FFGLScreenQuad::Initialise` clears the VAO and `GL_ARRAY_BUFFER`, and
+  `FFGLShader::Compile` the program, which is why InitGL needs it too). It
+  also switches blending, depth, culling and scissor off while the relay draws
+  (it writes every pixel) and restores them after. `--glstate` dirties all of
+  it first.
 - **The CPU builds the switch, the shader only cuts.** `Model.cpp` makes the
   bounce schedule in double, in seconds of real elapsed time; `Relay.cpp` turns
   the part inside this frame's scan into a starting state and a list of cuts —
@@ -96,22 +144,44 @@ Every check runs at 640x360 and 320x180 and carries its own negative control.
 - **Each host frame is scanned as one field starting at its SetTime.** The
   vertical interval is the blanking *before* the frame's first line. The
   host's frame rate and the standard's field rate are not tied together.
-- **The coil input is `Opacity`, and the name is load-bearing.** Resolume binds
-  a mixer parameter named `Opacity` to the layer's opacity fader (measured on
-  genlock and wipe). Up past Pull-in: B. Down past Drop-out: A. `Select` and
-  `Take` invert what an energised coil selects, for hosts without the binding.
+- **The coil input is `Opacity`, at index 0, and both the name and the place
+  are load-bearing.** Resolume drives a mixer parameter named `Opacity`,
+  wherever it sits, from the layer's opacity fader (measured on genlock, wipe
+  and Relay; writes to the mixer's own are overridden) and from a transition
+  (Relay in Arena 7.27.1, Wipe with logging builds in 7.29). Arena hides a
+  mixer's index 0, and the coil is the one control that may stay hidden, so
+  from v0.2.1 it sits there. Up past Pull-in: B. Down past Drop-out: A.
+  `Select` and `Take` invert what an energised coil selects, for hosts without
+  the binding.
 - **The roll is one number per frame**, `Phase Offset` times the closed-form
   step response at the frame's time, in double; it is set to exactly 0 once the
   envelope is under 1e-7 of the picture, which is what makes the selected
   input bitwise again (`--ends`).
 - **Output alpha is the selected input's**, untouched; the open contact is
   opaque black (a signal of black, not transparency); crosstalk touches RGB
-  only. See AGENTS.md, "Decisions".
+  only, and from v0.2.1 at the selected picture's coverage: scaled by its
+  alpha and clamped to it, because both inputs are premultiplied (shader and
+  `Pass.cpp`; `--alpha`). See AGENTS.md, "Decisions".
 - **The crosstalk filter is `texelFetch` taps**, so no interpolation is in it;
   its corner is in the signal's own MHz, converted through the standard's
   active line, and clamped to a 16-pixel time constant (80 taps).
 - **The clock is frame-relative and in double** before anything reaches the
   shader. Resolume counts milliseconds and a float stops resolving them at ~5e8.
+- **The epoch moves when the clock changes source.** Until the unit vote
+  settles the clock runs on the wall from zero; on the frame Arena's clock takes
+  over (about four frames in), `elapsed` must restart from where it was, plus
+  that frame's own step on the host's clock. v0.2.0 jumped to Arena's absolute
+  time there (88,113 s a minute after launch): a pending operate fired at once
+  and a roll ended mid-swing. `--clock`.
+- **Repeat draws:** Resolume draws every instant 2+ times at one SetTime. A
+  `Tick` at exactly the last reading returns the same `elapsed` and votes
+  nothing, for up to `kMaxRepeats` (8) in a row; more is a stopped clock, and
+  every call counts again. Anything new stepped per call must go on elapsed
+  time.
+- **`diag::init` touches no disk** (the constructor calls it): the folder, the
+  file and the build line wait for the first line logged, InitGL's or
+  SetHostInfo's. Arena 7.29 deletes the SDK's prototype mid-instantiateGL behind
+  a slow constructor. `--construct`.
 - `SetParamInfo` clamps a STANDARD default into 0..1, so every ranged parameter
   is 0..1 and the conversions live in `Controls.cpp`.
 - Override `SetTextParameter` to return `FF_SUCCESS` for the About block, or no
@@ -122,10 +192,20 @@ Every check runs at 640x360 and 320x180 and carries its own negative control.
   and must be named on every final target, because OBJECT objects do not travel
   through another OBJECT library.
 - macOS build must be universal. Verify with `lipo`, never the build log.
-- **Parameter 0 is sacrificial.** Resolume Arena does not expose a mixer's
-  first parameter (measured on genlock and wipe). So index 0 is `Standard`,
-  whose default (PAL) is right if it can never be reached. Never put a control
-  a mixer needs there. `--names` and `verify.sh`'s oxbow step assert it.
+- **Parameter 0 is the coil voltage: Opacity.** Arena does not show a mixer's
+  first parameter (measured on genlock, wipe and Relay: Arena 7.27.1 showed 21
+  of 22, the missing one v0.1.0's Standard), and it does not drive it: a
+  logging build of Wipe in Arena 7.29 saw a non-Opacity control at index 0
+  written once at load and never again. Until v0.2.0 index 0 was `Standard`,
+  parked as "right if never reached", so NTSC was unreachable in Arena; the
+  coil itself worked, because Arena drives the control named Opacity (then
+  index 2) by name. From v0.2.1 the Coil group (Opacity, Pull-in, Drop-out,
+  Operate Time, Select, Take) is ids 0-5, Raster 6-7, and Bounce Time on keep
+  their ids; Arena keys saved values by name, so old compositions load the
+  same. Never put anything but Opacity at index 0. `--names` pins every id by
+  number, `--host` plays a host that hides index 0, and `verify.sh`'s oxbow
+  step asserts `[ 0] Opacity`. The OpenFX build keeps Raster first: no OpenFX
+  host hides a parameter.
 - `demo/` is the browser demo at relay-demo.stoatworks-labs.com: the plugin's two
   shaders unedited (spliced from `Shaders.cpp` by script), `demo/model.js` a hand
   port of Controls.cpp, Raster.cpp and Model.cpp, and `ProcessOpenGL`'s frame
@@ -167,9 +247,15 @@ Every check runs at 640x360 and 320x180 and carries its own negative control.
   (`sync-about.py`, `sync-attributions.py`); edit the source tables there.
 
 ## Not done yet
-- **Never loaded into Resolume on macOS.** Everything numeric is measured
-  offline through the real plugin class. On Windows: probed by hand in Arena
-  7.27.1 on software rendering, see AGENTS.md.
+- **On macOS, only Arena 7.29's REST listing of v0.2.1**: listed among the layer
+  blend modes, 21 controls from Pull-in, Opacity (index 0) hidden, Standard and
+  Switch Point take the values set, NTSC included. NOT checked: the picture
+  (REST can't serve a mixer's). What drives Opacity in 7.29 was measured on
+  Wipe's logging builds, not on Relay. The v0.2.1 fixes are proven by the
+  harness, not watched in Arena. Everything numeric is measured offline
+  through the real plugin class. On Windows: v0.1.0 probed by hand in Arena
+  7.27.1 on software rendering, see AGENTS.md; v0.2.1 on Windows:
+  WINDOWS_PENDING.
 - **The OpenFX build has been in one real host: Resolve, on macOS.** Its first
   version ran in Resolve 21.1 (Edit page, 2026-10-03): exactly SourceFrom until
   the switch, the bounce and roll played (Resolve answers `Transition` at other
@@ -179,12 +265,16 @@ Every check runs at 640x360 and 320x180 and carries its own negative control.
   until the switch at frame 12 of 24, bounce and roll, the last frame exactly
   SourceTo. Vegas, Nuke and Natron never; the Windows and Linux OpenFX builds
   have never rendered in a host.
-- No presets. There is a user guide (`docs/USER-GUIDE.md`). The browser demo
-  exists; it is a port, not the plugin.
+- No presets. No Arena presets either: the fleet's preset kit
+  (`stoatworks-backend/resolume-presets`) can't yet list or check a mixer's
+  presets in Arena, so v0.2.1 ships none (AGENTS.md, "Decisions"). There is a
+  user guide (`docs/USER-GUIDE.md`). The browser demo exists; it is a port,
+  not the plugin, and is in step with v0.2.1's panel order and keyed crosstalk.
 
 ## Diagnostics
 
 `source/Diag.{h,cpp}` — log file only, no crash handler (this runs inside
-Resolume).
+Resolume). From v0.2.1 the folder and file are made on the first line logged
+(InitGL's or SetHostInfo's), never by the constructor.
 
     ~/Library/Logs/relay/relay.YYYY-MM-DD.log

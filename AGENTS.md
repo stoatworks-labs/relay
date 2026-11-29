@@ -6,8 +6,15 @@ with hysteresis on the coil, bounce on the contacts, a monitor that has to
 re-lock, and a capacitor's worth of crosstalk. C++17 + GLSL 4.10, CMake,
 universal macOS `.bundle` and a Windows `.dll`. MIT. Intended home
 `github.com/stoatworks-labs/relay`, released v0.1.0 2026-09-24; v0.2.0 adds
-the OpenFX build. Never loaded into Resolume on macOS; probed by hand in Arena
-7.27.1 on Windows the same day (see "What Relay showed in Arena"). The fleet's third mixer, after genlock
+the OpenFX build. **v0.2.1** puts Opacity at index 0, which Arena hides, so
+Standard (v0.2.0's index 0) can be reached and NTSC chosen in Arena, and
+carries the fixes under "Resolume's habits, found for v0.2.1" in the traps. It
+ships no Arena presets (see "Decisions"). v0.2.1 in Arena 7.29 on macOS,
+through REST on a local build: listed among the layer blend modes, 21 controls
+from Pull-in, Opacity (index 0) hidden, Standard and Switch Point take the
+values set, NTSC included; the picture unwatched. v0.2.1 on Windows:
+WINDOWS_PENDING. v0.1.0 was probed by hand in Arena 7.27.1 on Windows the day
+it was released (see "What Relay showed in Arena"). The fleet's third mixer, after genlock
 and wipe. It also builds as an **OpenFX transition** for Resolve and Vegas
 (`source/ofx/RelayOFX.cpp`, CPU render): see "The OpenFX build" below. Its
 first build ran in DaVinci Resolve 21.1 on the Edit page (2026-10-03); the
@@ -55,11 +62,12 @@ relay was on. Everything else is a fetch.
 
 ## Every number in the harness
 
-Every check runs at **640×360 and 320×180** (CI's raster), on this Mac's GPU
-**and** on Apple's software renderer (`RLTEST_RENDERER=software`, what a
-GPU-less runner gets), and each tolerance is derived from something physical,
-never fitted. Where a measurement is sub-pixel it goes through a **float
-framebuffer**.
+Every pixel check runs at **640×360 and 320×180** (CI's raster; v0.2.1's
+`--glstate` at 320×180 only), on this Mac's GPU **and** on Apple's software
+renderer (`RLTEST_RENDERER=software`, what a GPU-less runner gets; verify.sh
+skips `--names`, `--clock` and `--construct` there, which read no pixels), and
+each tolerance is derived from something physical, never fitted. Where a
+measurement is sub-pixel it goes through a **float framebuffer**.
 
 | Check | The number | Where it comes from |
 |---|---|---|
@@ -85,13 +93,24 @@ framebuffer**.
 | `--transition` end | **exact** at the ends of the ramp, 1e-6 at its middle | `transition::RelayStrength` against its definition: 1 under Cut at any progress; under Fade 1 up to 1 - End Length (0.85), exactly 0 from 1, 0.5 at 0.925, monotone, slope zero at both ends of the ramp (a 1e-4 step moves it 1.3e-6 = 3 ( 1e-4 / 0.15 )^2), End Length 0 a cut at 1, End Length clamped to 0.5, NaN shows the relay. A k/24 transition's last frame (23/24) judged a frame on is exactly SourceTo; judged at its own progress it would keep 0.19 of the relay (the negative control). `FadeToRows` at 0 copies SourceTo exactly. |
 | `--transition` plan | **exact**, every field | `transition::PlanFromCurve` on the cue sheet as a step curve against the plan the FFGL plugin handed its shader (`StateForTest().plan`), compared with `!=` on doubles: starting contact, every cut's line, xfrac and state, open level, rolled source, roll, tear, crosstalk gain / decay / taps / norm. 50 frames × 2 rasters over five scenarios (below). Both sides are the same double arithmetic on the same floats, so there is no tolerance to derive. The first run differed by 3e-7 in one xfrac -- the harness's step curve had a 1e-9 epsilon in its floor, which moved the step 1e-9 frames early; a step must be AT its frame. Negative control: the curve a frame late is not the plan (10 cuts vs 0). |
 | `--transition` pixels | **one 8-bit code** away from a cut; within one pixel of a cut on its line, counted | `pass::Render` on the plan against the GPU's RGBA8 frame. Away from a cut both passes fetch the same texels with the same weights in float; the GPU's bilinear weights are fixed-point and its float sums may fuse, which moves a channel by under one code before rounding. Measured: worst 1/255, 75,891 of 14.4 M pixels differ (8,848 on the software renderer), none by more than one code, none at a cut. Negative control: twice the bounce, 7,765 pixels off by more than one code away from any cut. |
+| `--names` | **0** names over 16 characters, **0** used twice, index 0 `Opacity` (standard, default 1), ids 0..16 in order | FFGL's 16-byte name. Arena keys saved values by name, so a duplicate makes one control unreachable. The order is pinned by a table of **literal** ids (`kById`), because everything else in the harness looks a control up by name or by its enum, which move with the code and would pass any reorder. |
+| `--host` (v0.2.1) | no panel write refused; **2** switches; NTSC on **60 of 60** frames; **zero bytes** against a plain host | `ArenaLikeHost`: panel writes by name, refused at index 0; the fader written by the name Opacity. 60 frames: the fader 0 → 1 over 20, down over 20, held, Pull-in 0.7 / Drop-out 0.3, Operate 3 ms, Bounce 2 ms, e 0.6, not genlocked, PAL and NTSC, both rasters. The PAL and NTSC takes must differ (NTSC changes the switching frames), and each must equal the take through a host that hides nothing, bitwise. Negative control: through the plain host NTSC does change the picture. v0.2.0's order fails it 9 times (NTSC on 0 of 60 frames). |
+| `--clock` (v0.2.1) | the unit settles; every step in [0, 0.25 s); `elapsed` < 1 s after 36 frames; on the host's 1/60 s to **1e-9** once settled; **0** repeat draws off; the switch cuts and is still rolling at the end | The unit left to the vote (`SetClockScaleForTest( 0 )`), as a host leaves it, so the 36 frames are paced in **real time** at 60 fps (the vote compares the host's step with the wall), each drawn three times. From 88,113,550 ms (genlock's reading of a Mac Arena 7.29 a minute after launch) and again from 88,113.55 s. Opacity to 1 at frame 3 with Operate 40 ms, so the break is pending across the change of clocks. 0.25 s is a scheduler's worst step with room; 1e-9 against ~1e-11, a step through an 88,113 s offset in double. v0.2.0 fails it 12 times. No pixels, no negative control. |
+| `--glstate` (v0.2.1) | every piece of the host's state equal after InitGL and after each draw; **zero codes** against a clean context | A dirty host: its own program, vertex array, array buffer and textures on units 0–3, unit 3 active, the read framebuffer, viewport, scissor box, clear colour, both alignments, blend function and equation, cull mode. InitGL on a second instance, then five draws of B with Crosstalk 0.5 (both units fetched): bindings only, additive blending left on, a scissor over a quarter of the picture, every face culled, all at once. Negative control: the framebuffer held another picture before the draw. v0.2.0 fails it 10 times. 320×180. |
+| `--construct` (v0.2.1) | the process's first constructor < **1 ms**; no log folder after two constructors; the first line logged makes it, after the build line | Run in a child (`--construct-probe DIR`, internal, `RELAY_LOG_DIR` set to DIR) so its constructor really is the process's first, against a plain folder and one whose name a shell would have to quote. 1 ms is a third of the fastest `mkdir -p` the fleet's slow constructors took. Measured 9 µs; v0.2.0 648 µs and a folder made. No GL. |
+| `--alpha` (v0.2.1) | alpha the input's to **1e-7**; no channel over alpha, the transparent band (0, 0, 0, 0), the half band's straight-terms leak the opaque band's: **1e-5** | Crosstalk 0.3, the selected input a keyed card in three bands (alpha 0, 128, 255; grey 128 in straight terms) and the other a 32-cycle grating uniform down the picture, so every column's leak is one number in all three bands; A selected and B selected, both rasters, through a float framebuffer, rows beside a band's edge skipped (the software renderer's uv can mix two rows). 1e-7 is a float's 2⁻²⁴ on a byte over 255; 1e-5 is float32 arithmetic plus one division by alpha 0.502, far under a leak of 0.1. Negative control: the opaque band does carry a leak over 0.05. v0.2.0: 0.0997 over alpha. |
+| repeat (verify.sh, v0.2.1) | `cmp`, 70 frames | A take through `--pipe` at 320×180 (Opacity up at 10 and down at 30, a Take press at 44, Select at 56, Crosstalk 0.3, Operate 0.25, Bounce 0.5, Restitution 0.7 in host units) drawn once and `--repeat 3` per host instant: byte-identical. Negative control: the same take at 20 fps, what a per-call clock would see, must differ. |
 | `--bench` | not asserted | No threshold is worth asserting on somebody else's GPU. The C++ pass is timed beside it, on every core and on one. |
 
 **Negative controls live in the shipping class.** `Relay::SetFaultForTest`
 takes a bitmask of `relay::Fault`; the shipped plugin carries 0 and nothing
 but the harness sets it. Each fault builds the wrong answer into the real
 `ProcessOpenGL` or the real shader (`Fault` uniform), so the check is shown to
-reject the plugin's own wrong version rather than an imitation.
+reject the plugin's own wrong version rather than an imitation. The v0.2.1
+checks for Resolume's habits have no `Fault` bit: each was run against
+v0.2.0's code instead, and fails there (the counts are in the table), and
+`--host`, `--glstate` and `--alpha` carry a negative control of their own in
+the harness.
 
 **The mutation test ships** (`--mutation`) and `verify.sh` runs it. By hand,
 once, on the committed tree (2026-09-24): `uv.x >= c.y` → `uv.x <= c.y` in
@@ -116,6 +135,15 @@ the cut comparison failed **12** `--bounce` assertions (10,084 pixels wrong at
   the bound is the spec's 1e-5 × H, asserted ≤ tol / 3.
 - `--crosstalk`: yes — `texelFetch` has no interpolation in it; the bound is
   float32 summation.
+- `--host` and verify.sh's repeat step: yes — the same plugin against itself,
+  bitwise.
+- `--alpha`: yes — the bands are read away from their edges, and the bounds
+  are float32 arithmetic, not the rasteriser.
+- `--glstate`: this driver only; GL state is API, not raster, and its picture
+  half is the same plugin against itself.
+- `--names`, `--clock`, `--construct`: no rasteriser enters. `--clock` is paced
+  in real time, so a loaded machine can only push a step towards its 0.25 s
+  bound.
 - Two rasterisers have run all of it: this Mac's GPU and Apple's software
   renderer, at both rasters. llvmpipe and any other GPU have not.
 
@@ -169,6 +197,90 @@ scoped bindings clearing rather than restoring; `StoatworksAboutParams.h`
 needing the SDK first; the OBJECT library; the 0..1 clamp on STANDARD
 defaults; the synthetic clock; the same-second make.
 
+### Resolume's habits, found for v0.2.1
+
+Each was a real defect in v0.2.0, and each now has a check that fails on
+v0.2.0's code. All of it is proven by the harness against what Arena does, not
+watched in Arena. On macOS, Arena 7.29 confirms the index-0 half over REST:
+Opacity hidden, 21 controls from Pull-in, Standard takes NTSC. Windows:
+WINDOWS_PENDING.
+
+**Index 0 must stay Opacity.** Arena does not show a mixer's first parameter,
+on its panel or over REST, so nothing there can be set from either. v0.2.0
+had Standard there, parked as "a default that is right for
+ever", so NTSC could not be chosen in Arena at all. The coil is the one control
+that may stay hidden: Arena drives the control **named** `Opacity`, by name,
+from the layer's fader and from transitions, wherever it sits (measured on
+Wipe in Arena 7.29 on macOS with logging builds: at index 4 in its v0.2.0 and
+at index 0 in v0.2.1, while a non-Opacity control at index 0 was never written
+after load). So the Coil group (Opacity, Pull-in, Drop-out, Operate Time,
+Select, Take) is ids 0–5, Raster (Standard, Switch Point) 6–7, and Bounce Time
+on keep their ids. Arena keys saved values by name, so a v0.2.0 composition
+loads the same. **`--names` pins every id by number** (`kById`); everything
+else in the harness finds a control by name or enum and would pass any
+reorder. `--host` plays a host that hides index 0 and drives Opacity by name;
+verify.sh's oxbow step expects `[ 0] Opacity`. Never put anything but Opacity
+at index 0, and never rename it.
+
+**The clock switch jumped by the host's absolute time.** Until the unit vote
+settles, about four frames in, `timing::Clock` runs on the wall from zero. The
+epoch was taken on that first frame and never moved, so on the frame the host's
+clock took over `elapsed` jumped to the host's absolute time (88,113 s on a Mac
+Arena a minute after launch). A break pending across that frame fired at once,
+88,000 s in the past, so its picture never showed the bounce, and a roll in
+progress ended mid-swing. **At the switch the clock must restart from the
+current elapsed time**, plus that frame's own step on the new clock (a step
+taken across the two clocks means nothing): `Clock::Tick` moves the epoch when
+`onHost` changes. `--clock` (12 failures on the old code). **`--clock` runs in
+real time**, 36 frames at 60 fps, because the vote compares the host's step
+with the wall clock, so it takes about 0.6 s a case.
+
+**Repeat draws of one instant must advance nothing, up to 8.** Resolume draws
+each instant two or more times (preview, output, thumbnails) with SetTime
+repeating the same value. On the host's clock that gives the same `elapsed`
+anyway; on the wall clock, the first few frames, it does not, so the preview
+and the output of a switching frame could cut at different lines. A `Tick` at
+exactly the reading the last one
+saw (`raw_ == tickRaw_`) returns the same `elapsed` and votes nothing, for up to
+`kMaxRepeats` (8) in a row; more is a stopped host clock, and every call counts
+again. `--clock` draws three times an instant; verify.sh's repeat step films a
+take once and `--repeat 3` and `cmp`s them. Anything new that is stepped per
+call must go on elapsed time.
+
+**Crosstalk must join a premultiplied picture at its coverage.** Both inputs
+are premultiplied, and the leak was added at full strength whatever the alpha:
+a keyed clip's transparent pixels took colour (not valid premultiplied, and
+light where there is no picture) and its half-alpha edge went over its alpha,
+twice the opaque part's leak in straight terms. The leak is now scaled by the
+selected picture's alpha and clamped to it, in the shader and in `Pass.cpp`
+(`//= mirrored`); opaque output is unchanged. `--alpha` (v0.2.0: 0.0997 over
+alpha).
+
+**The host's GL state was cleared, not restored.** Every `ffglex::Scoped*`
+clears its binding to 0 on exit, `FFGLScreenQuad::Initialise` clears the VAO
+and `GL_ARRAY_BUFFER`, and `FFGLShader::Compile` leaves the program at 0, so a
+host that keeps its program, textures or vertex array bound across the call
+found them gone, after InitGL as well as after a frame. And the relay writes
+every pixel, so a host's additive blend added it to the framebuffer, a scissor
+clipped it and front-face culling drew nothing. `HostGLState` (`GLState.h`,
+wipe's, cut to what this plugin touches) saves the program, active unit, both units'
+textures, vertex array and array buffer, switches blend, depth, cull and
+scissor off, and puts all of it back. **It must be declared before any
+`Scoped*` object**, in InitGL and in ProcessOpenGL, so it is destroyed last and
+has the last word. `--glstate` (10 failures on the old code).
+
+**The constructor must not touch the disk.** `diag::init` made the log folder
+(a mkdir per level of the path) and appended the build line on the process's
+first constructor: 648 µs. Arena 7.29 deinitialises one instance on another
+thread while it instantiates the next, and deletes the SDK's prototype
+mid-instantiateGL behind a slow constructor. `diag::init` now only notes that
+logging is wanted; the folder, the file and the build line wait for the first
+line logged (InitGL's or SetHostInfo's). 9 µs. **`--construct` runs rltest
+itself as a child process** (`--construct-probe DIR`, `posix_spawn` of its own
+executable, `RELAY_LOG_DIR` set to DIR in the child), because only the
+process's first constructor shows the cost; nothing may construct a `Relay`
+in the child before the timed one.
+
 ---
 
 ## Shape of the code
@@ -194,10 +306,17 @@ defaults; the synthetic clock; the same-second make.
     source/Raster.*         PAL and NTSC timing (clamp's numbers) and the
                             time <-> (line, pixel) mapping, both ways.
     source/Controls.*       0..1 host parameters to ms, e, seconds, MHz.
-    source/Timing.*         the host clock, the epoch, real elapsed time.
+    source/Timing.*         the host clock, the epoch (moved when the clock
+                            changes source), real elapsed time, the repeat
+                            guard.
+    source/GLState.h        HostGLState: the host's GL state saved on entry,
+                            put back on exit (InitGL and ProcessOpenGL).
     source/Diag.*           a log file, for the shader that will not compile.
-    tools/rltest/           the offline harness. Two inputs. Eight checks, and
-                            --transition for the OpenFX build.
+                            Made on the first line logged, never by the
+                            constructor.
+    tools/rltest/           the offline harness. Two inputs. Fifteen suites:
+                            the relay's, --transition for the OpenFX build,
+                            and five for Resolume's habits (v0.2.1).
     tools/sweep.py          no control is silently dead.
     tools/verify.sh         all of it.
 
@@ -280,12 +399,45 @@ would have made the setting a number nobody sees.
 at the pixel's own row. Documented, not fixed: a ghost of a rolling picture
 inside a rolling picture is not something a check could tell from a bug.
 
-**PAL by default, at index 0.** Arena hides a mixer's first parameter, so in
-Resolume the raster is PAL for ever. Both standards are measured; NTSC is
-reachable in every other host and in the harness.
+**Opacity at index 0 (v0.2.1); PAL by default.** Arena hides a mixer's first
+parameter, and up to v0.2.0 Standard sat there, so in Resolume the raster was
+PAL for ever. From v0.2.1 the coil voltage sits there, because Arena drives it
+by name anyway, and Standard (still PAL by default) is index 6 and reachable
+in Arena. Both standards are measured. The OpenFX build keeps Raster first: no
+OpenFX host hides a parameter.
 
 **No presets.** Seventeen controls in five groups did not need one, and the
 preset machinery is the fleet's largest source of host-behaviour assumptions.
+**No Arena presets in v0.2.1 either**, where the fleet's effects gain them: the
+preset kit (`~/Projects/infrastructure/stoatworks-backend/resolume-presets`)
+cannot yet list or check a mixer's presets in Arena, so this release ships
+none. A table for when it can was measured for this release through
+`rltest --pipe` (six looks, Clean cut, Cheap switcher, Worn contacts, Ringing
+re-lock, Slow creep and Grey ghost, plus an NTSC clean cut, all leaving
+Opacity, Select and Take alone). Every look sets the other 13 controls, on the
+host's 0..1 range:
+
+| Control | Clean cut | Cheap switcher | Worn contacts | Ringing re-lock | Slow creep | Grey ghost |
+|---|---|---|---|---|---|---|
+| Pull-in / Drop-out | 0.7 / 0.3 | 0.7 / 0.3 | 0.7 / 0.3 | 0.7 / 0.3 | 0.7 / 0.3 | 0.7 / 0.3 |
+| Operate Time | 0.2 | 0.25 | 0.5 | 0.2 | 0.2 | 0.2 |
+| Standard | PAL | PAL | PAL | PAL | PAL | PAL |
+| Switch Point | Vert Interval | Anywhere | Anywhere | Vert Interval | Anywhere | Anywhere |
+| Bounce Time | 0.1 | 0.25 | 1.0 | 0 | 0.25 | 0.75 |
+| Restitution | 0.3333 | 0.5 | 0.9444 | 0.5 | 0.5 | 0.7778 |
+| Open Level | 0 | 0 | 0 | 0 | 0 | 0.5 |
+| Genlocked | On | Off | On | Off | Off | On |
+| Phase Offset | 0.25 | 0.25 | 0.25 | 0.5 | 0.4 | 0.25 |
+| Lock Time | 0.5 | 0.5 | 0.5 | 0.7 | 0.6 | 0.5 |
+| Damping | 0.5 | 0.5 | 0.5 | 0.15 | 0.95 | 0.5 |
+| Crosstalk | 0 | 0.1 | 0 | 0 | 0 | 0.3 |
+| Corner | 0.5 | 0.5 | 0.5 | 0.5 | 0.5 | 0.5 |
+| Measured | clean cut, no mixed frames | 1 bounce frame, settles 767 ms, edges ghost | 3 bounce frames | clean, still ringing at 2.3 s | settles 1.6 s | grey bounce over 2 frames, edges ghost |
+
+Seventh: **NTSC clean cut**, Clean cut with Standard on NTSC (no mixed frames).
+Dependencies measured: Corner needs Crosstalk above 0; Restitution and Open
+Level need Bounce Time above 0; Phase Offset, Lock Time and Damping need
+Genlocked off; Lock Time and Damping also need Phase Offset above 0.
 
 ---
 
@@ -295,10 +447,22 @@ preset machinery is the fleet's largest source of host-behaviour assumptions.
 2026-09-24, at 640×360 and 320×180, on the GPU and on Apple's software
 renderer:** everything in the table above, and the README's Status table
 restates it with the numbers. `tools/verify.sh` runs all of it on a fresh
-universal build: 2 shaders compile through glslc, 9 suites twice, 17 controls
-swept, the pipe's three assertions, `plugMain` exported, `x86_64 arm64`,
-plist, ad-hoc codesign, `oxbow probe` reading SW Relay / RL01 / mixer /
-inputs 2..2 / Standard at 0.
+universal build: 2 shaders compile through glslc, the suites on the GPU and
+again on the software renderer, 17 controls swept, the pipe's three
+assertions, `plugMain` exported, `x86_64 arm64`, plist, ad-hoc codesign,
+`oxbow probe` reading SW Relay / RL01 / mixer / inputs 2..2 and parameter 0.
+
+**Added for v0.2.1, same machine, `tools/verify.sh` green**, the oxbow step
+included: **15 suites** on the GPU (the ten of v0.2.0 plus `--host`, `--clock`,
+`--glstate`, `--construct` and `--alpha`; ctest has all 15, and CI runs ctest),
+**12** of them again on Apple's software renderer (all but `--names`,
+`--clock` and `--construct`), the repeat step, and the oxbow step now reading
+**`[ 0] Opacity`**. A host that hides index 0 still reaches NTSC; the clock
+joins Arena's milliseconds with no jump and a switch across the change-over
+plays; a dirty host's GL state comes back whole, with the same picture; the
+first constructor takes 9 µs and makes no folder; a keyed picture's crosstalk
+stays inside its coverage; and a take drawn three times an instant is the one
+drawn once, byte for byte.
 
 **The render cost**, `rltest --bench`, 120 frames after a 20-frame warm-up,
 `glFinish` both sides, worst of two runs:
@@ -317,9 +481,15 @@ at 4K. As genlock found, a tenth of a millisecond is close to what a
 
 **Assumed, or not yet done:**
 
-- **Never loaded into Resolume on macOS.** On Windows it was probed by hand in
-  Arena 7.27.1 (below). Padded inputs and `SetTime` in ms are still inherited
-  from genlock and wipe, not re-measured on Relay.
+- **On macOS, only Arena 7.29's REST listing (v0.2.1, below).** On Windows
+  v0.1.0 was probed by hand in Arena 7.27.1 (below). Padded inputs and
+  `SetTime` in ms are still inherited from genlock and wipe, not re-measured on
+  Relay. No mixer's picture has been looked at inside Resolume.
+- **v0.2.1 in Arena: listed, never watched.** The index-0 move is confirmed
+  over REST; the clock rebase, the repeat guard, the keyed crosstalk,
+  `HostGLState` and the quiet constructor are proven by the harness against
+  what Arena does, not watched in it. What drives Opacity in 7.29 was measured
+  on Wipe, not on Relay. Windows: WINDOWS_PENDING.
 - **CI runs both platforms**; the Windows DLL compiled first time on MSVC
   (`kPi`, `<cmath>`, no `near`/`far`, no GLSL 4.10 reserved word as an
   identifier — all four checked before the first push).
@@ -335,7 +505,8 @@ at 4K. As genlock found, a tenth of a millisecond is close to what a
   it.
 - **The hero image** is the harness's render, not Resolume's.
 - The About block is generated now (`sync-about.py`), with the User guide
-  button: 22 parameters, 17 swept. No presets. The OpenFX build is a
+  button: 22 parameters, 17 swept. No presets, and no Arena presets (see
+  "Decisions"). The OpenFX build is a
   transition whose only real host so far is Resolve on macOS; see *The OpenFX
   build*. The browser demo exists and is a port, not the plugin; see *The
   browser demo* below.
@@ -356,9 +527,11 @@ the plugin's own diag log, which since bba55b5 logs one line per switch.
   No error lines in either log.
 - **Offered in the Blend Mode list and in the transition list**, both under
   `SW Relay`.
-- **Index 0 is hidden, and it is Standard.** The mixer panel (REST) exposes 21
-  of the 22 declared parameters; the missing one is Standard. Third mixer to
-  show Arena hiding a mixer's first parameter, after genlock and wipe.
+- **Index 0 is hidden, and it was Standard.** The mixer panel (REST) exposed 21
+  of the 22 declared parameters; the missing one was Standard. Third mixer to
+  show Arena hiding a mixer's first parameter, after genlock and wipe. Hiding
+  Standard there was what v0.1.0 planned, but it left NTSC unreachable in
+  Arena: v0.2.1 puts Opacity there (see "Decisions").
 - **`Opacity` is the layer's opacity fader — answered, with the plugin's own
   log.** With a clip connected on the layer, setting the layer's opacity to
   0.2, 0.85, 0.2 and 1.0 read back as the mixer's `Opacity`, and the diag log
@@ -390,6 +563,20 @@ the plugin's own diag log, which since bba55b5 logs one line per switch.
   not claimed. Padded inputs and `SetTime` in milliseconds are still inherited
   from genlock and wipe.
 
+**v0.2.1 in Arena 7.29 on macOS, through its REST API, on a local build:** SW
+Relay is listed among the layer blend modes, and selecting it lists 21
+controls, starting Pull-in, Drop-out, Operate Time, Select. Opacity (index 0)
+is hidden, as Arena hides a mixer's first parameter. Standard and Switch Point
+take the values set, and Standard takes NTSC. **Not checked:** the picture.
+REST can't serve a mixer's picture, and nobody has watched it. The host
+binding was measured on Wipe, another mixer, in the same Arena with logging
+builds, not on Relay: Arena hides index 0 and never writes a non-Opacity
+control there after load, and it drives the control named Opacity by name,
+from the layer fader and from transitions, at whatever index. On Windows:
+WINDOWS_PENDING. Beyond that, what has run is the harness and verify.sh, its
+oxbow step reading SW Relay, RL01, a MIXER with two inputs, parameter 0
+Opacity.
+
 ## Open questions
 
 1. ~~Does the layer's transition or autopilot move `Opacity`?~~ **The
@@ -401,10 +588,12 @@ the plugin's own diag log, which since bba55b5 logs one line per switch.
    parameter away.
 3. **Should the bounce dwell be a control?** It is the difference between
    bands of B during the bounce and none. A constant for now.
-4. **NTSC is unreachable in Arena** because it is at index 0 — confirmed on
-   Relay itself (Standard is the one hidden parameter). If Arena's hiding of
-   the first parameter is ever explained (or a dummy first parameter proven to
-   work), Standard could move.
+4. ~~Is NTSC unreachable in Arena?~~ **Not from v0.2.1 — answered.** It was,
+   because Standard was index 0, which Arena hides (confirmed on Relay itself
+   in Arena 7.27.1). v0.2.1 moves Opacity there, which Arena drives by name
+   (measured on Wipe in Arena 7.29), and Standard to index 6: Arena 7.29 on
+   macOS lists it and takes NTSC over REST. Why Arena hides a mixer's first
+   parameter is still not known.
 5. ~~What does Arena do with an event parameter on a mixer?~~ **Shown as a
    button (`ParamEvent`), and a REST press reaches the plugin as a press**
    (above). Still open: whether a click in the panel sends the release, since
@@ -495,6 +684,12 @@ shows that on frame-step curves the result is the FFGL plugin's plan exactly.
 - **Option labels are spelt out** (`Vertical Interval`, not `Vert Interval`):
   FFGL's 16-character limit does not apply. The parameter names and 0..1 ranges
   are the FFGL build's.
+- **Raster first, then Coil**, as the FFGL build was until v0.2.0. From v0.2.1
+  the FFGL build puts Coil first because Arena hides a mixer's index 0; no
+  OpenFX host does anything of the kind, and there is no Opacity here, so this
+  build keeps its order. v0.2.1's keyed-crosstalk fix is in `Pass.cpp`
+  (`//= mirrored`), so the transition takes it too; nothing else in
+  `relay_dsp` changed.
 - **No Fault uniform.** The negative controls are GPU-side, to show the GPU
   checks can fail; the C++ pass does not mirror them.
 - **Pull-in defaults to 0.5 here, 0.7 in FFGL** (`transition::kPullInDefault`;
@@ -672,12 +867,20 @@ published results, not a C++-vs-JS comparison of the same frame: none exists.
   the kit's one extra transport dropdown (`demo.variants`, labelled `Clip B`).
   B is transport, not a parameter the plugin declares, so it is not in the
   inspector. Defaults: A colour bars, B the geometry card.
-- **Opacity is a slider**, in the Coil group where the plugin declares it, with
-  the plugin's default of 1. In Arena it is the layer's opacity fader and the
-  mixer's own control is overridden; the banner and the disclosure say so.
-- **Standard is shown**, although Arena hides a mixer's parameter 0: a browser
-  does not, and hiding it would be inventing a host behaviour. NTSC is
-  therefore reachable on the page and not in Arena; the disclosure says so.
+- **Opacity is a slider**, first, in the Coil group where the plugin declares
+  it, with the plugin's default of 1. In Arena, from v0.2.1, it sits at the
+  hidden index 0, and Arena drives it by its name from the layer's opacity
+  fader or a transition, so the mixer's own control is not shown; the hint and
+  the disclosure say so.
+- **Opacity is shown**, although Arena hides a mixer's parameter 0: a browser
+  does not, and hiding it would be inventing a host behaviour. (Until v0.2.1
+  this was Standard's entry, and NTSC was reachable on the page and not in
+  Arena.) The page's panel is in the plugin's v0.2.1 order, Coil then Raster.
+- **v0.2.1 in the page:** the keyed crosstalk is the plugin's shader, spliced
+  as ever, and the disclosure says the leak follows the selected picture's
+  coverage. The clock's rebase at the switch and the repeat guard are not in
+  `demo/plugin.js`: the page's clock is its own seconds and it draws each frame
+  once, so neither can arise there.
 - **Take is a toggle the renderer releases.** FF_TYPE_EVENT; the kit has no
   event type (toolpath's and flyback's answer). The toggle going to 1 is the
   press; the renderer flips the latch once and sets it back to 0, which is the

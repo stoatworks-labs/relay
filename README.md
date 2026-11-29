@@ -1,9 +1,11 @@
 # Relay
 
 > **AI-assisted project.** This codebase was created with [Claude](https://claude.com/claude-code)
-> (Anthropic), directed and reviewed by a human author. It has **never been loaded into Resolume
-> on macOS**; on Windows it's run in Resolume Arena 7.27.1, on software rendering, as a layer's
-> Blend Mode. The [OpenFX build](#openfx--resolve-vegas-nuke-natron) is a transition, and it's run
+> (Anthropic), directed and reviewed by a human author. On macOS, Resolume Arena 7.29 lists v0.2.1
+> among the layer blend modes and, through its REST API, lets Standard be set to NTSC, but
+> nobody has watched its picture there. On Windows, v0.1.0 has run in Resolume Arena 7.27.1, on
+> software rendering, as a layer's Blend Mode; v0.2.1 on Windows: WINDOWS_PENDING. The
+> [OpenFX build](#openfx--resolve-vegas-nuke-natron) is a transition, and it's run
 > as one in **DaVinci Resolve Studio 21.1** on macOS (the switch at the midpoint, the bounce and
 > the roll, and a last frame that's exactly the incoming clip), but never in Vegas, Nuke or
 > Natron. The rest is measured by an offline harness that drives the real plugin class in a
@@ -131,18 +133,25 @@ coil voltage is the layer's opacity fader.
 
 ## The controls
 
-**Raster** — Standard (PAL or NTSC: the line period and the active line count
-the host frame is scanned as) and Switch Point (Anywhere, or Vert Interval).
-Standard is first on purpose: Resolume Arena doesn't show a mixer's first
-parameter (measured on genlock and wipe), so index 0 holds the one control
-whose default, PAL, is right if nobody can ever reach it.
-
 **Coil** — Opacity, Pull-in, Drop-out, Operate Time (0–40 ms from the
 threshold to the contact leaving its rest), Select and Take. **Opacity is the
-coil voltage**: it's named Opacity on purpose, because Resolume binds a mixer
-parameter of that name to the layer's opacity fader, so the layer's own fader
-drives the relay. Select (a switch) and Take (a button) invert what an
-energised coil selects, for a host without that binding.
+coil voltage**: it's named Opacity on purpose, because Resolume drives a mixer
+parameter of that name from the layer's opacity fader and from a transition,
+wherever it sits, so the layer's own fader drives the relay. From v0.2.1 it's
+also the first parameter, on purpose: Resolume Arena doesn't show a mixer's
+first parameter (measured on genlock, wipe and Relay), and Opacity is the one
+control that loses nothing by being hidden. So Resolume's panel starts at
+Pull-in, and there's no Opacity slider of the mixer's own. Select (a switch)
+and Take (a button) invert what an energised coil selects, for a host without
+that binding.
+
+**Raster** — Standard (PAL or NTSC: the line period and the active line count
+the host frame is scanned as) and Switch Point (Anywhere, or Vert Interval).
+Up to v0.2.0 Standard was the first parameter, where Resolume hid it, so in
+Resolume it was always PAL. From v0.2.1 it follows the Coil group and NTSC can
+be chosen in Resolume. Resolume saves a mixer's settings by name, so a
+composition saved with an older version loads with the same look, although
+the controls have moved.
 
 **Contacts** — Bounce Time (the first bounce, 0–4 ms), Restitution (0–0.9:
 each bounce is the last times this) and Open Level (what an open contact
@@ -153,7 +162,9 @@ and the monitor has to pull it in), Phase Offset, Lock Time (the loop's
 natural period, 0.05–2 s) and Damping (0.1–2: below 1 it rings).
 
 **Crosstalk** — Crosstalk (the leak at the corner) and Corner (0.25–4 MHz in
-the signal's own frequency; below it the leak falls 6 dB an octave).
+the signal's own frequency; below it the leak falls 6 dB an octave). From
+v0.2.1 the leak follows the selected picture's own coverage, so on a keyed
+clip the see-through parts stay see-through.
 
 ## OpenFX — Resolve, Vegas, Nuke, Natron
 
@@ -222,6 +233,10 @@ What's different from the Resolume build, and why:
 - **Standard, Switch Point, Select and Genlocked don't animate.** They describe
   the installation, not the cut. Every other control can be keyframed, and a
   frame is worked out as if the relay had always had that frame's settings.
+- **Raster comes first.** From v0.2.1 the Resolume build puts the Coil group
+  first, because Resolume hides a mixer's first parameter; no OpenFX host
+  hides anything, so the transition keeps Standard and Switch Point at the
+  top.
 - **A crossing during a frame's own scan cuts that frame.** The progress is
   read to the end of the frame being scanned, so a cut lands on the line the
   scan had reached when the contact moved. Resolume reads its fader at each
@@ -290,29 +305,66 @@ different sizes, with different hardware padding, rendered to a third size.
     ./build/rltest --crosstalk              the leak doubles per octave below the corner
     ./build/rltest --mutation               one character of the shipped GLSL fails --bounce
     ./build/rltest --transition             the OpenFX build against this one, frame by frame
+    ./build/rltest --names                  no long or repeated names; parameter 0 is Opacity, the order pinned
+    ./build/rltest --host                   a host that hides parameter 0, as Arena does: NTSC still reachable
+    ./build/rltest --clock                  Resolume's clock in ms and in s, left to the vote: no jump
+    ./build/rltest --glstate                the host's GL state handed back; a dirty host gets the same picture
+    ./build/rltest --construct              the first constructor is quick and touches no disk
+    ./build/rltest --alpha                  on a keyed picture the crosstalk stays inside its coverage
+    ./build/rltest --pipe --repeat 3 ...    any take drawn three times an instant, as Resolume draws
     ./build/rltest --bench                  720p through 4K, at rest and with Crosstalk on;
                                             the GPU, then the OpenFX build's C++ pass
     ./build/rltest --pipe --pipe-src F      two raw RGBA streams in, frames out (filming, not a check)
     python3 tools/sweep.py                  no control is silently dead
     tools/verify.sh                         all of it, on a fresh universal build
 
-Every check runs at two rasters, 640×360 and 320×180, on this Mac's GPU and
-on Apple's software renderer, and every tolerance comes from something
-physical (one pixel's scan time, one line's blanking, the GL spec's 1 part in
-10^5 on an interpolated coordinate, a float sum's rounding) rather than from
-whatever number this machine printed first. Each check carries a
-**negative control**, shipped in the plugin as a fault switch the harness can
-throw: the bounce timed in frames, a first-order loop, a flat leak, a coil with
-no hysteresis, one MaxUV for both inputs. [AGENTS.md](AGENTS.md) lists every
-number and where it comes from.
+Every pixel check runs at two rasters, 640×360 and 320×180 (`--glstate` at
+320×180), on this Mac's GPU and on Apple's software renderer, and every
+tolerance comes from something physical (one pixel's scan time, one line's
+blanking, the GL spec's 1 part in 10^5 on an interpolated coordinate, a float
+sum's rounding) rather than from whatever number this machine printed first.
+Each of the relay's own checks carries a **negative control**, shipped in the
+plugin as a fault switch the harness can throw: the bounce timed in frames, a
+first-order loop, a flat leak, a coil with no hysteresis, one MaxUV for both
+inputs. The v0.2.1 checks for Resolume's habits each fail on v0.2.0's code,
+and `--host`, `--glstate` and `--alpha` carry a negative control of their own.
+`tools/verify.sh` also films a take with switches, bounces and a roll once and
+three times an instant, as Resolume draws its preview, output and thumbnails,
+and requires the same bytes. [AGENTS.md](AGENTS.md) lists every number and
+where it comes from.
 
 ## Status
 
-**v0.2.0, and still early days.** v0.2.0 adds the OpenFX transition build; the
-Resolume mixer is unchanged from v0.1.0. Verified by measurement on an Apple
-M4 Max, macOS 26.4.1, 2026-09-24 (the OpenFX rows 2026-10-03 and 10-04), at
-640×360 **and** 320×180 unless stated, on the GPU and on Apple's software
-renderer:
+**v0.2.1, and still early days.** v0.2.0 added the OpenFX transition build.
+v0.2.1 fixes the Resolume mixer:
+
+- **Standard (PAL or NTSC) can be chosen in Resolume.** Arena hides a mixer's
+  first parameter, and up to v0.2.0 that was Standard, so in Resolume it was
+  always PAL. The coil itself worked: Arena drives the control named Opacity,
+  from the layer's fader and from transitions, wherever it sits. Opacity is
+  now the first parameter, the one control that can stay hidden, so the panel
+  starts with Pull-in, Drop-out, Operate Time, Select and Take, and Standard
+  and Switch Point follow. Resolume saves a mixer's settings by name, so
+  compositions saved with an older version load the same.
+- **The first cut after a clip starts plays as set.** It waits for its
+  operate time and bounces as Bounce Time and Restitution say. Before, a few
+  frames in, the moment the plugin switched to Resolume's clock, the time
+  jumped (to Resolume's own count since launch, 88,113 s a minute after Arena
+  started), which fired a pending operate straight away and cut the roll
+  short.
+- **Crosstalk on a keyed clip stays inside the picture.** See-through areas
+  stay see-through, and soft edges no longer brighten: the leak follows the
+  picture's own coverage. Opaque pictures are unchanged. The OpenFX transition
+  takes the same fix.
+- **It gives Resolume's drawing state back as it found it**, and draws
+  correctly when the host has left blending, a scissor or face culling on.
+- **Adding it to a layer no longer writes to disk.** Its log folder is made
+  when it first logs.
+
+Verified by measurement on an Apple M4 Max, macOS 26.4.1, 2026-09-24 (the
+OpenFX rows 2026-10-03 and 10-04, and the rows marked v0.2.1 on this release's
+code), at 640×360 **and** 320×180 unless stated, on the GPU and on Apple's
+software renderer:
 
 | Check | Result |
 | --- | --- |
@@ -328,8 +380,16 @@ renderer:
 | Negative controls | every one fails its check: shared MaxUV (4 assertions), no hysteresis, bounce in frames (2), first-order loop (4), flat leak (3), Anywhere at 9.7 ms leaving A at the top |
 | No dead controls | all **17** sweepable of the 22 parameters change the picture at 480×270; the other five are the About block |
 | Pipe | 3 frames in, 3 out; Opacity ramps and Select steps between cues; a closed stdout is **exit 1** |
+| Parameter order | v0.2.1: Opacity first (standard, default 1), then Pull-in, Drop-out, Operate Time, Select, Take, Standard and Switch Point, then Bounce Time on in their old places, pinned by literal id; no name over 16 characters, none used twice |
+| A host that hides parameter 0 | v0.2.1: a harness host that refuses panel writes to parameter 0 and drives Opacity by name, as Arena does, takes a 60-frame fader cut up and back down: **no** write refused, two switches, NTSC chosen on the panel on **60 of 60** frames, and the takes bitwise those through a host that hides nothing, at both rasters. v0.2.0's order fails it 9 times (NTSC on 0 of 60 frames) |
+| Resolume's clock | v0.2.1: left to the plugin to work out, paced in real time at 60 fps with three draws an instant, from 88,113,550 ms (Arena on a Mac a minute after launch) and again in seconds: no step over 0.25 s, no jump when the unit settles, from then on the host's own 1/60 s to **1e-9 s**, the three draws of an instant at one time, and a switch energised across the change-over cuts its frame with its bounce and is still rolling 0.53 s later. v0.2.0's clock fails it 12 times |
+| GL state | v0.2.1: a host with its own program, textures and vertex array bound, unit 3 active, and blending, a scissor and face culling left on, gets every piece of its state back after InitGL and after each frame, and the **same picture** as a clean host (320×180). v0.2.0 fails it 10 times |
+| Constructor | v0.2.1: the process's first constructor takes **9 µs** (v0.2.0: 648 µs) and makes no log folder, under a plain path and one a shell would have to quote; the first line logged makes it |
+| Keyed crosstalk | v0.2.1: Crosstalk 0.3, the selected input a keyed card in transparent, half and opaque bands and the other a grating, read through a float framebuffer: alpha is the input's to 1e-7, no channel over alpha (v0.2.0: **0.0997** over; now within 1e-7), the transparent band (0, 0, 0, 0), and the half band's leak in straight terms the opaque band's, column for column; with either input selected, at both rasters |
+| Repeated draws | v0.2.1: a 70-frame take (a cut up and down with bounce, roll and crosstalk, a Take press and a Select) drawn three times an instant, as Resolume draws its preview, output and thumbnails, is **byte-identical** to it drawn once; the same take at 20 fps differs |
 | macOS binary | universal (`x86_64 arm64`), exports `plugMain`, ad-hoc signs |
-| Host metadata | `oxbow probe` reads **SW Relay / RL01 / mixer / inputs 2..2**, parameter 0 **Standard** |
+| Host metadata | `oxbow probe` reads **SW Relay / RL01 / mixer / inputs 2..2**, parameter 0 **Opacity** (v0.2.0: Standard) |
+| Resolume Arena 7.29, macOS, through its REST API (v0.2.1, a local build) | listed among the layer blend modes; selecting it lists **21** controls, starting Pull-in, Drop-out, Operate Time, Select; Opacity (parameter 0) hidden, as Arena hides a mixer's first parameter; Standard and Switch Point take the values set, Standard NTSC included. The picture isn't checked: REST can't show a mixer's picture |
 | Render cost | **0.03 ms/frame at 720p, 0.04 at 1080p, 0.11 at 4K** at rest (0.7% of a 60 fps frame); with Crosstalk on **0.05 at 1080p, 0.13 at 4K**, worst of several runs |
 | OpenFX: the curve | `rltest --transition`: a 0→1 ramp over 50 frames pulls in at frame **36.25** (Pull-in 0.725 × 50) to 1e-9 of a frame; up and back down, in at 21.75 and out at Drop-out's **51.75**, not at Pull-in's 38.25 (a coil with no hysteresis drops there: the negative control); a reversed transition starts energised and drops once; a flat curve never switches; a step lands exactly on its frame; a host that refuses times outside the transition changes nothing; a crossing 5 ms into a frame's scan cuts that frame on line 78 |
 | OpenFX: the frame | the plan worked out from the curve is the FFGL plugin's own plan **exactly** — starting contact, every cut's line, fraction and state, the roll, the tear and the crosstalk filter — on **100 frames** of five scenarios at both rasters: the defaults through the roll's settling, a drop-out on NTSC with a long bounce and crosstalk, Vertical Interval with Select inverted, a switch during a switch, two padded inputs of two sizes. Negative control: the curve a frame late is not the plan |
@@ -343,29 +403,49 @@ renderer:
 
 Run `tools/verify.sh` before believing any of it.
 
-**What isn't done yet.** Relay has **never been loaded into Resolume on macOS**.
+**macOS, v0.2.1 in Resolume Arena 7.29**, through its REST API, on a local
+build: SW Relay is listed among the layer blend modes, and selecting it lists
+21 controls, starting Pull-in, Drop-out, Operate Time, Select. Opacity
+(parameter 0) is hidden, as Arena hides a mixer's first parameter. Standard and
+Switch Point take the values set, and Standard takes NTSC. What drives the
+coil was measured on Wipe, another Stoatworks mixer, in the same Arena, with
+test builds that logged every value Arena wrote: Arena hides parameter 0, and
+a control there that isn't Opacity is never written after load; it drives the
+control named Opacity by name, from the layer's opacity fader and from
+transitions, wherever Opacity sits (Wipe had it at index 4, then at 0).
+What isn't checked: the picture. Nobody has watched Relay in Arena, and Arena's
+REST API can't show a mixer's picture. The v0.2.1 fixes above are proven by
+the harness against what Arena does, not watched in Arena.
 
-On Windows a CI build was probed by hand in **Resolume Arena 7.27.1** (win-lab,
-Mesa llvmpipe, 2026-09-24) over REST and read back from the plugin's own log: it
-loads from Extra Effects, is offered in every layer's Blend Mode list and in the
-transition list, initialises cleanly, hides exactly one parameter (**Standard,
-index 0**: 21 of 22 shown), binds `Opacity` to the layer's opacity fader (the log
+**What isn't done yet.** On macOS Resolume has only listed Relay and taken its
+settings over REST (above); nobody has looked at its picture inside Resolume on
+either platform.
+
+On Windows a CI build of v0.1.0 was probed by hand in **Resolume Arena 7.27.1**
+(win-lab, Mesa llvmpipe, 2026-09-24) over REST and read back from the plugin's
+own log: it loads from Extra Effects, is offered in every layer's Blend Mode
+list and in the transition list, initialises cleanly, hides exactly one
+parameter (then **Standard, index 0**: 21 of 22 shown, so NTSC couldn't be
+reached, which is why v0.2.1 puts Opacity there), binds `Opacity` to the layer's opacity fader (the log
 shows the coil switching at the fader's 0.2, 0.85, 0.2 and 1.0, and a write to the
 mixer's own Opacity is overridden), shows `Take` as a button that the log sees as
 a latched press, and **a layer transition drives `Opacity`**: with SW Relay as the
 transition blend mode and a 2 s duration, a clip trigger produced switches at
 0.71, 0.05 and 0.71. No picture of the mixer's output in Resolume was captured,
 though. That both inputs arrive padded, and that `SetTime` counts milliseconds,
-is still taken from genlock and wipe rather than re-measured on Relay.
+is still taken from genlock and wipe rather than re-measured on Relay. v0.2.1
+on Windows: WINDOWS_PENDING.
 
 CI runs both platforms and the Windows DLL compiled first time, but the harness
-has never run on a **GPU other than this Mac's** or on llvmpipe. The line PLL's
+has never run on a **GPU other than this Mac's** or on llvmpipe. ctest has all
+15 suites from v0.2.1, and CI runs ctest. The line PLL's
 tear is a look rather than a model, and nothing measures it. The dwell fraction
 of a bounce (half of each interval closed) and the approach flight (as long as
 the first bounce) are model constants, not measurements of any relay. There's a
 [user guide](https://stoatworks-labs.com/software/relay/guide/) but no
-presets. The [browser demo](https://relay-demo.stoatworks-labs.com)
-is a port of the plugin rather than the plugin itself.
+presets, in the plugin or in Resolume's own preset menu. The
+[browser demo](https://relay-demo.stoatworks-labs.com) is a port of the plugin
+rather than the plugin itself.
 
 **In a real host: DaVinci Resolve, twice.** The first OpenFX build (Pull-in
 0.7, no Ends) was loaded into **DaVinci Resolve 21.1** on the Edit page as a
