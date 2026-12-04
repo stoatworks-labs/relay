@@ -42,7 +42,7 @@ arriving, rolled because the monitor hasn't pulled B's field phase in yet.*
 > Blend Mode and as a transition, is driven by the layer's opacity fader and by a layer
 > transition, and hides only its first control, which was then Standard. That was on software
 > rendering, and no picture of it inside Resolume has been captured, so a correct render there
-> isn't shown yet. v0.2.1 on Windows: WINDOWS_PENDING.
+> isn't shown yet. v0.2.1 on Windows: Arena 7.27.1 on win-lab (Mesa llvmpipe) lists SW Relay among the layer blend modes with its 21 controls, Opacity hidden, and Standard and Switch Point take the values set.
 >
 > The OpenFX transition agrees with the Resolume build to one 8-bit code in a test
 > host, and has run in DaVinci Resolve Studio 21.1 on macOS, on the Edit page: the
@@ -125,7 +125,7 @@ transitions too, and a transition drives the coil: Resolume drives the control
 named Opacity with the transition's progress, as it does with the layer's fader,
 so the relay cuts where the progress passes Pull-in. (Checked with Relay v0.1.0 in Arena
 7.27.1 on Windows, and with Wipe, another Stoatworks mixer, in Arena 7.29 on
-macOS. v0.2.1 on Windows: WINDOWS_PENDING.)
+macOS. v0.2.1 on Windows: Arena 7.27.1 on win-lab (Mesa llvmpipe) lists SW Relay among the layer blend modes with its 21 controls, Opacity hidden, and Standard and Switch Point take the values set.)
 
 **When you first choose SW Relay, you see this layer.** Opacity defaults to 1
 (the coil energised), and in Resolume the layer's fader is usually at 1 anyway, so a
@@ -447,7 +447,7 @@ that reports no frame rate is taken as 24 fps.
 - **Nobody has seen its picture inside Resolume.** On macOS, Arena 7.29 has only
   run it under its REST API, which can't show a mixer's picture. In Resolume on
   Windows it has run only on software rendering, and its picture there hasn't
-  been captured (v0.2.1 on Windows: WINDOWS_PENDING). No graphics card but the
+  been captured (v0.2.1 on Windows: Arena 7.27.1 on win-lab (Mesa llvmpipe) lists SW Relay among the layer blend modes with its 21 controls, Opacity hidden, and Standard and Switch Point take the values set). No graphics card but the
   Mac it was built on has run it.
 - **The switching frame is one frame.** Nothing in the plugin holds it: the video
   and the browser demo hold it for you, but the plugin doesn't.

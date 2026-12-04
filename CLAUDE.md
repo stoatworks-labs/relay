@@ -11,7 +11,7 @@ crosstalk, `HostGLState`, a quiet constructor). No Arena presets. v0.2.1 in
 Arena 7.29 on macOS, over REST on a local build: listed as a blend mode, 21
 controls from Pull-in, Opacity (index 0) hidden, Standard and Switch Point take
 the values set, NTSC included; the picture never watched (REST can't serve a
-mixer's). v0.2.1 on Windows: WINDOWS_PENDING. v0.1.0 was probed by hand in
+mixer's). v0.2.1 on Windows: Arena 7.27.1 on win-lab (Mesa llvmpipe) lists SW Relay among the layer blend modes with its 21 controls, Opacity hidden, and Standard and Switch Point take the values set. v0.1.0 was probed by hand in
 Arena 7.27.1 on Windows (the fleet's third mixer, after genlock and wipe). The
 OpenFX build, current defaults, ran in
 DaVinci Resolve Studio 21.1 on macOS (Edit page, 2026-10-04): clean cut at the
@@ -255,7 +255,7 @@ pixels and have none. Every v0.2.1 check fails on v0.2.0's code.
   harness, not watched in Arena. Everything numeric is measured offline
   through the real plugin class. On Windows: v0.1.0 probed by hand in Arena
   7.27.1 on software rendering, see AGENTS.md; v0.2.1 on Windows:
-  WINDOWS_PENDING.
+  Arena 7.27.1 on win-lab (Mesa llvmpipe) lists SW Relay among the layer blend modes with its 21 controls, Opacity hidden, and Standard and Switch Point take the values set.
 - **The OpenFX build has been in one real host: Resolve, on macOS.** Its first
   version ran in Resolve 21.1 (Edit page, 2026-10-03): exactly SourceFrom until
   the switch, the bounce and roll played (Resolve answers `Transition` at other

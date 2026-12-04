@@ -4,7 +4,7 @@
 > (Anthropic), directed and reviewed by a human author. On macOS, Resolume Arena 7.29 lists v0.2.1
 > among the layer blend modes and, through its REST API, lets Standard be set to NTSC, but
 > nobody has watched its picture there. On Windows, v0.1.0 has run in Resolume Arena 7.27.1, on
-> software rendering, as a layer's Blend Mode; v0.2.1 on Windows: WINDOWS_PENDING. The
+> software rendering, as a layer's Blend Mode; v0.2.1 on Windows: Arena 7.27.1 on win-lab (Mesa llvmpipe) lists SW Relay among the layer blend modes with its 21 controls, Opacity hidden, and Standard and Switch Point take the values set. The
 > [OpenFX build](#openfx--resolve-vegas-nuke-natron) is a transition, and it's run
 > as one in **DaVinci Resolve Studio 21.1** on macOS (the switch at the midpoint, the bounce and
 > the roll, and a last frame that's exactly the incoming clip), but never in Vegas, Nuke or
@@ -434,7 +434,7 @@ transition blend mode and a 2 s duration, a clip trigger produced switches at
 0.71, 0.05 and 0.71. No picture of the mixer's output in Resolume was captured,
 though. That both inputs arrive padded, and that `SetTime` counts milliseconds,
 is still taken from genlock and wipe rather than re-measured on Relay. v0.2.1
-on Windows: WINDOWS_PENDING.
+on Windows: Arena 7.27.1 on win-lab (Mesa llvmpipe) lists SW Relay among the layer blend modes with its 21 controls, Opacity hidden, and Standard and Switch Point take the values set.
 
 CI runs both platforms and the Windows DLL compiled first time, but the harness
 has never run on a **GPU other than this Mac's** or on llvmpipe. ctest has all

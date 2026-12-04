@@ -13,7 +13,7 @@ ships no Arena presets (see "Decisions"). v0.2.1 in Arena 7.29 on macOS,
 through REST on a local build: listed among the layer blend modes, 21 controls
 from Pull-in, Opacity (index 0) hidden, Standard and Switch Point take the
 values set, NTSC included; the picture unwatched. v0.2.1 on Windows:
-WINDOWS_PENDING. v0.1.0 was probed by hand in Arena 7.27.1 on Windows the day
+Arena 7.27.1 on win-lab (Mesa llvmpipe) lists SW Relay among the layer blend modes with its 21 controls, Opacity hidden, and Standard and Switch Point take the values set. v0.1.0 was probed by hand in Arena 7.27.1 on Windows the day
 it was released (see "What Relay showed in Arena"). The fleet's third mixer, after genlock
 and wipe. It also builds as an **OpenFX transition** for Resolve and Vegas
 (`source/ofx/RelayOFX.cpp`, CPU render): see "The OpenFX build" below. Its
@@ -203,7 +203,7 @@ Each was a real defect in v0.2.0, and each now has a check that fails on
 v0.2.0's code. All of it is proven by the harness against what Arena does, not
 watched in Arena. On macOS, Arena 7.29 confirms the index-0 half over REST:
 Opacity hidden, 21 controls from Pull-in, Standard takes NTSC. Windows:
-WINDOWS_PENDING.
+Arena 7.27.1 on win-lab (Mesa llvmpipe) lists SW Relay among the layer blend modes with its 21 controls, Opacity hidden, and Standard and Switch Point take the values set.
 
 **Index 0 must stay Opacity.** Arena does not show a mixer's first parameter,
 on its panel or over REST, so nothing there can be set from either. v0.2.0
@@ -489,7 +489,7 @@ at 4K. As genlock found, a tenth of a millisecond is close to what a
   over REST; the clock rebase, the repeat guard, the keyed crosstalk,
   `HostGLState` and the quiet constructor are proven by the harness against
   what Arena does, not watched in it. What drives Opacity in 7.29 was measured
-  on Wipe, not on Relay. Windows: WINDOWS_PENDING.
+  on Wipe, not on Relay. Windows: Arena 7.27.1 on win-lab (Mesa llvmpipe) lists SW Relay among the layer blend modes with its 21 controls, Opacity hidden, and Standard and Switch Point take the values set.
 - **CI runs both platforms**; the Windows DLL compiled first time on MSVC
   (`kPi`, `<cmath>`, no `near`/`far`, no GLSL 4.10 reserved word as an
   identifier — all four checked before the first push).
@@ -573,7 +573,7 @@ binding was measured on Wipe, another mixer, in the same Arena with logging
 builds, not on Relay: Arena hides index 0 and never writes a non-Opacity
 control there after load, and it drives the control named Opacity by name,
 from the layer fader and from transitions, at whatever index. On Windows:
-WINDOWS_PENDING. Beyond that, what has run is the harness and verify.sh, its
+Arena 7.27.1 on win-lab (Mesa llvmpipe) lists SW Relay among the layer blend modes with its 21 controls, Opacity hidden, and Standard and Switch Point take the values set. Beyond that, what has run is the harness and verify.sh, its
 oxbow step reading SW Relay, RL01, a MIXER with two inputs, parameter 0
 Opacity.
 
